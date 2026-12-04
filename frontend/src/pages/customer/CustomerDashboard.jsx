@@ -39,7 +39,7 @@ const CustomerDashboard = () => {
             <div>
               <h4 className="fw-bold brand-font mb-0">Welcome, {user?.name || 'Valued Customer'}!</h4>
               <p className="text-muted small mb-0">
-                Customer ID: <strong>{profile?.customerId || 'CUST-MEMBER'}</strong> | {user?.email}
+                Customer ID: <strong>{profile?.customerId || 'SMP_CST0001'}</strong> | {user?.email}
               </p>
             </div>
           </div>

@@ -6,7 +6,8 @@ const {
   getOrdersForManagement,
   getOrderById,
   updateOrderStatus,
-  cancelMyOrder
+  cancelMyOrder,
+  deleteCancelledOrder
 } = require('../controllers/orderController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const { customerSystemMaintenance } = require('../middleware/customerSystemMiddleware');
@@ -23,5 +24,6 @@ router.get('/my-orders', protect, authorize('customer'), customerSystemMaintenan
 router.get('/:id', protect, authorize('customer', 'staff', 'admin', 'owner'), maintenanceForCustomer, getOrderById);
 router.put('/:id/status', protect, authorize('staff', 'admin', 'owner'), updateOrderStatus);
 router.put('/:id/cancel', protect, authorize('customer'), customerSystemMaintenance, cancelMyOrder);
+router.delete('/:id', protect, authorize('admin', 'owner'), deleteCancelledOrder);
 
 module.exports = router;

@@ -5,6 +5,7 @@ import { useCart } from '../../context/CartContext';
 import { useToast } from '../../context/ToastContext';
 import api from '../../services/api';
 import InvoicePrintModal from '../../components/pos/InvoicePrintModal';
+import SmpLogo from '../../components/common/SmpLogo';
 
 const createOrderRequestId = () => (
   window.crypto?.randomUUID
@@ -22,18 +23,23 @@ const CustomerPayment = () => {
 
   const [paymentMethod, setPaymentMethod] = useState('COD');
   const orderRequestIdRef = useRef(createOrderRequestId());
+  const submissionInFlightRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
+    if (submissionInFlightRef.current || loading || confirmedOrder) {
+      return;
+    }
     if (!shippingAddress) {
       addToast('Missing delivery address. Please return to checkout.', 'error');
       navigate('/customer/checkout');
       return;
     }
 
+    submissionInFlightRef.current = true;
     setLoading(true);
     try {
       const res = await api.post('/orders', {
@@ -58,49 +64,78 @@ const CustomerPayment = () => {
       addToast(msg, 'error');
       if (err.response?.status === 409) await fetchCart();
     } finally {
+      submissionInFlightRef.current = false;
       setLoading(false);
     }
   };
 
   if (confirmedOrder) {
+    const orderDateText = new Date(confirmedOrder.createdAt || Date.now()).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
     return (
       <div className="container py-5 text-center fade-in">
-        <div className="smp-card p-5 mx-auto bg-white border-0 shadow" style={{ maxWidth: '640px' }}>
+        <div
+          className="smp-card p-4 p-md-5 mx-auto border-0 shadow-lg"
+          style={{
+            maxWidth: '640px',
+            backgroundColor: '#111827',
+            border: '1px solid rgba(34, 197, 94, 0.35)',
+            borderRadius: '1.25rem',
+            animation: 'smpOrderSuccessPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+          }}
+        >
+          <div className="mb-4">
+            <SmpLogo height={44} />
+          </div>
+
           <div
-            className="d-inline-flex align-items-center justify-content-center bg-success text-white rounded-circle mb-3 p-3 shadow"
-            style={{ width: '80px', height: '80px' }}
+            className="d-inline-flex align-items-center justify-content-center bg-success text-white rounded-circle mb-3 shadow"
+            style={{ width: '74px', height: '74px' }}
           >
             <i className="bi bi-check-lg display-4"></i>
           </div>
 
-          <h2 className="fw-bold brand-font text-success mb-1">Order Confirmed!</h2>
-          <p className="text-muted mb-4">
-            Thank you for shopping with us. Payment is due when your order is delivered.
+          <h2 className="fw-bold brand-font text-success mb-1">Thank You for Ordering!</h2>
+          <p className="text-light opacity-75 mb-4">
+            Order successfully placed. Payment is due when your order is delivered.
           </p>
 
-          <div className="bg-light p-3 rounded-3 text-start small mb-4">
+          <div className="bg-dark border border-secondary p-3 rounded-3 text-start small mb-4">
             <div className="d-flex justify-content-between mb-2">
-              <span className="text-muted">Order Number:</span>
-              <strong className="text-primary">{confirmedOrder.orderNumber}</strong>
+              <span className="text-muted">Order ID:</span>
+              <strong className="text-info">{confirmedOrder.orderNumber}</strong>
+            </div>
+            <div className="d-flex justify-content-between mb-2">
+              <span className="text-muted">Order Date:</span>
+              <span className="text-white">{orderDateText}</span>
             </div>
             <div className="d-flex justify-content-between mb-2">
               <span className="text-muted">Order Total:</span>
-              <strong className="fs-6">₹{confirmedOrder.grandTotal?.toFixed(2)}</strong>
+              <strong className="fs-6 text-success">₹{Number(confirmedOrder.grandTotal || 0).toFixed(2)}</strong>
             </div>
             <div className="d-flex justify-content-between mb-2">
-              <span className="text-muted">Payment Mode:</span>
-              <span>{confirmedOrder.paymentMethod} ({confirmedOrder.paymentStatus})</span>
+              <span className="text-muted">Payment Status:</span>
+              <span className="text-white">{confirmedOrder.paymentMethod} ({confirmedOrder.paymentStatus})</span>
             </div>
             <div className="d-flex justify-content-between">
               <span className="text-muted">Delivery Address:</span>
-              <span>{confirmedOrder.customerDetails?.shippingAddress?.street}, {confirmedOrder.customerDetails?.shippingAddress?.city}</span>
+              <span className="text-white text-end">
+                {confirmedOrder.customerDetails?.shippingAddress?.street}, {confirmedOrder.customerDetails?.shippingAddress?.city}
+              </span>
             </div>
           </div>
 
           <div className="d-flex flex-wrap gap-2 justify-content-center">
+            <Link to="/products" className="btn btn-success rounded-pill px-4 fw-semibold">
+              <i className="bi bi-bag-check me-1"></i> Continue Shopping
+            </Link>
             <button
               onClick={() => setShowInvoiceModal(true)}
-              className="btn btn-outline-primary rounded-pill px-4 fw-semibold"
+              className="btn btn-outline-light rounded-pill px-4 fw-semibold"
             >
               <i className="bi bi-file-earmark-pdf me-1"></i> View Tax Invoice
             </button>

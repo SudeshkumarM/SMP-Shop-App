@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getActiveToken } from '../utils/authStorage.js';
 
 const backendOrigin = import.meta.env?.VITE_API_URL?.replace(/\/+$/, '');
 
@@ -8,7 +9,7 @@ const api = axios.create({
 
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('smp_token') || sessionStorage.getItem('smp_token');
+    const token = getActiveToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }

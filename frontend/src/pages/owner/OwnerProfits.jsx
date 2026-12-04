@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
 import api from '../../services/api';
+import { downloadExcelReport, downloadPdfReport } from '../../utils/exportReports';
 
 const OwnerProfits = () => {
   const [report, setReport] = useState({
@@ -42,6 +43,58 @@ const OwnerProfits = () => {
 
   const s = report.summary;
 
+  const getPnlRows = () => {
+    const baseRows = [
+      { item: '1. Total Sales Revenue', amount: `INR ${Number(s.totalSalesRevenue || 0).toFixed(2)}`, notes: `${s.ordersProcessed || 0} transactions audited` },
+      { item: '2. Cost of Goods Sold (COGS)', amount: `INR ${Number(s.costOfGoodsSold || 0).toFixed(2)}`, notes: 'Manufacturer/supplier costs' },
+      { item: '3. Gross Profit (Revenue - COGS)', amount: `INR ${Number(s.grossProfit || 0).toFixed(2)}`, notes: `Gross Margin: ${s.grossMarginPercent || 0}%` },
+      { item: '4. Total Operating Expenses', amount: `INR ${Number(s.totalOperatingExpenses || 0).toFixed(2)}`, notes: 'Operating outlays' },
+      { item: '5. Real Net Profit (Gross Profit - Expenses)', amount: `INR ${Number(s.netProfit || 0).toFixed(2)}`, notes: `Net Margin: ${s.netMarginPercent || 0}%` },
+    ];
+    const expRows = Object.entries(report.expenseBreakdown || {}).map(([category, amount]) => ({
+      item: `Expense Category: ${category}`,
+      amount: `INR ${Number(amount || 0).toFixed(2)}`,
+      notes: 'Operating expense breakdown'
+    }));
+    return [...baseRows, ...expRows];
+  };
+
+  const handleExportExcel = () => {
+    downloadExcelReport({
+      filename: 'smp-profit-loss-statement',
+      sheetName: 'Profit & Loss Statement',
+      columns: [
+        { header: 'Line Item', accessor: (r) => r.item },
+        { header: 'Amount', accessor: (r) => r.amount },
+        { header: 'Notes', accessor: (r) => r.notes },
+      ],
+      rows: getPnlRows(),
+    });
+  };
+
+  const handleExportPdf = () => {
+    const subtitle = startDate || endDate
+      ? `Period: ${startDate || 'Start'} to ${endDate || 'Present'}`
+      : 'All-Time Audited Statement';
+    downloadPdfReport({
+      filename: 'smp-profit-loss-statement',
+      title: 'Audited Profit & Loss (P&L) Statement',
+      subtitle,
+      summaryItems: [
+        { label: 'Sales Revenue', value: `INR ${Number(s.totalSalesRevenue || 0).toFixed(2)}` },
+        { label: 'COGS', value: `INR ${Number(s.costOfGoodsSold || 0).toFixed(2)}` },
+        { label: 'Gross Profit', value: `INR ${Number(s.grossProfit || 0).toFixed(2)} (${s.grossMarginPercent || 0}%)` },
+        { label: 'Net Profit', value: `INR ${Number(s.netProfit || 0).toFixed(2)} (${s.netMarginPercent || 0}%)` },
+      ],
+      columns: [
+        { header: 'Line Item', accessor: (r) => r.item },
+        { header: 'Amount', accessor: (r) => r.amount },
+        { header: 'Details / Breakdown', accessor: (r) => r.notes },
+      ],
+      rows: getPnlRows(),
+    });
+  };
+
   const chartData = [
     {
       name: 'Financial Math',
@@ -61,10 +114,27 @@ const OwnerProfits = () => {
           <small className="text-muted">Rigorous mathematical verification: Gross Profit = Revenue - COGS; Net Profit = Gross Profit - Operating Expenses</small>
         </div>
 
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={loading}
+            className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={loading}
+            className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+          </button>
           <input
             type="date"
             className="form-control form-control-sm"
+            style={{ width: 'auto' }}
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
@@ -72,6 +142,7 @@ const OwnerProfits = () => {
           <input
             type="date"
             className="form-control form-control-sm"
+            style={{ width: 'auto' }}
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
           />

@@ -349,6 +349,11 @@ aside.d-flex.flex-column.flex-shrink-0 {
   outline-offset: 2px;
 }
 
+.form-select option {
+  background-color: var(--smp-bg-surface);
+  color: #FFFFFF;
+}
+
 .form-control::placeholder {
   color: var(--smp-placeholder) !important;
   opacity: 1;
@@ -1023,22 +1028,85 @@ aside.d-flex.flex-column.flex-shrink-0 {
   color: #111827 !important;
 }
 
+.smp-receipt-80mm {
+  width: 80mm;
+  max-width: 100%;
+  padding: 10px 8px;
+  font-size: 11px;
+}
+
+.smp-receipt-58mm {
+  width: 58mm;
+  max-width: 100%;
+  padding: 8px 6px;
+  font-size: 10px;
+}
+
+.smp-thermal-table th,
+.smp-thermal-table td {
+  padding: 3px 2px !important;
+  font-size: 0.92em;
+  vertical-align: top;
+}
+
 @media print {
-  body * {
-    visibility: hidden;
+  html, body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    height: auto !important;
   }
-  #printable-invoice, #printable-invoice * {
-    visibility: visible;
+  body * {
+    visibility: hidden !important;
+  }
+  #printable-invoice, #printable-invoice *,
+  #printable-barcode-sheet, #printable-barcode-sheet * {
+    visibility: visible !important;
   }
   #printable-invoice {
-    position: absolute;
+    position: fixed;
     left: 0;
     top: 0;
-    width: 100%;
-    margin: 0;
-    padding: 10px;
-    background: #fff !important;
-    color: #000 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    page-break-after: avoid;
+    break-after: avoid;
+  }
+  #printable-invoice.smp-receipt-58mm {
+    width: 54mm !important;
+    padding: 1.5mm !important;
+  }
+  #printable-invoice.smp-receipt-80mm {
+    width: 74mm !important;
+    padding: 2mm !important;
+  }
+  #printable-invoice.smp-receipt-a4 {
+    width: 100% !important;
+    padding: 6mm !important;
+  }
+  #printable-barcode-sheet {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    margin: 0 !important;
+    border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .modal, .modal-dialog, .modal-content, .modal-body {
+    position: static !important;
+    overflow: visible !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
+    max-height: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
   .no-print {
     display: none !important;
@@ -1265,11 +1333,36 @@ main,
   flex: 0 0 var(--sidebar-width);
 }
 
+@media (min-width: 992px) {
+  .customer-sidebar {
+    width: 100% !important;
+    height: auto !important;
+    max-height: calc(100vh - 104px);
+    top: 80px !important;
+    border: 1px solid #1E3A70;
+    border-radius: 14px;
+    z-index: 10 !important;
+  }
+}
+
+.customer-sidebar-main > .container {
+  max-width: 100%;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
 .customer-mobile-nav {
   display: none;
 }
 
 @media (max-width: 991.98px) {
+  .customer-sidebar-col {
+    margin: 0 !important;
+    padding: 0 !important;
+    height: 0;
+  }
   .portal-sidebar {
     position: fixed !important;
     inset: 0 auto 0 0;
@@ -1458,7 +1551,8 @@ main,
   }
 
   .product-card-image {
-    height: clamp(170px, 52vw, 220px) !important;
+    aspect-ratio: 1 / 1.1;
+    height: auto !important;
   }
 
   .customer-layout-content ~ footer {
@@ -1625,5 +1719,162 @@ main,
 
   .navbar-nav .nav-item.d-flex > .btn {
     flex: 1 1 auto;
+  }
+}
+
+/* ========================================================================== */
+/* SMP 2-Second Logo Splash & Order Confirmation Animations                   */
+/* ========================================================================== */
+.smp-auth-splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, #172554 0%, #0B0E17 75%);
+  animation: smpSplashBackdrop 2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.smp-auth-splash-logo-wrap {
+  width: clamp(160px, 42vw, 220px);
+  height: clamp(160px, 42vw, 220px);
+  padding: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at center, #111827 0%, #070B14 100%);
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.65), 0 0 36px rgba(37, 99, 235, 0.28);
+  animation: smpLogoZoomFade 2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.smp-auth-splash-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+  display: block;
+}
+
+/* ========================================================================== */
+/* Responsive Product Grid (Desktop Multi-Col / Tablet 3-Col / Mobile 2-Col)  */
+/* ========================================================================== */
+html, body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+.smp-product-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.25rem;
+  width: 100%;
+}
+
+.smp-product-grid-catalog {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.smp-product-grid-item {
+  min-width: 0;
+  display: flex;
+}
+
+.smp-product-grid-item > * {
+  width: 100%;
+}
+
+.product-card-image {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  height: auto;
+}
+
+@media (min-width: 992px) and (max-width: 1199.98px) {
+  .smp-product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) and (max-width: 991.98px) {
+  .smp-product-grid,
+  .smp-product-grid-catalog {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .smp-product-grid,
+  .smp-product-grid-catalog {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+
+  .product-card-image {
+    aspect-ratio: 1 / 1.1;
+  }
+
+  .product-card-body {
+    padding: 0.55rem !important;
+  }
+
+  .product-card-body .card-title {
+    font-size: 0.85rem !important;
+    margin-bottom: 0.35rem !important;
+  }
+
+  .product-card-body .btn-sm {
+    min-height: 34px;
+    font-size: 0.78rem;
+    padding: 0.35rem 0.5rem;
+  }
+}
+
+@keyframes smpSplashBackdrop {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes smpLogoZoomFade {
+  0% {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+.smp-order-success-pulse {
+  animation: smpOrderSuccessPop 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes smpOrderSuccessPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
   }
 }

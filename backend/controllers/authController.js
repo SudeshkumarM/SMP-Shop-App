@@ -12,7 +12,23 @@ const {
   verifyOtp,
   consumeOtp
 } = require('../services/otpService');
-const { sendEmail, sendLoginNotification } = require('../services/emailService');
+const {
+  RegistrationChallengeError,
+  createChallenge,
+  verifyAndConsumeChallenge
+} = require('../services/registrationChallengeService');
+const {
+  isEmailConfigured,
+  sendEmail,
+  sendPasswordResetLink,
+  sendLoginNotification
+} = require('../services/emailService');
+const { getCustomerSystemSettings } = require('../middleware/customerSystemMiddleware');
+const connectDB = require('../config/db');
+const {
+  CUSTOMER_ID_PREFIX,
+  createWithSequentialId
+} = require('../utils/idGenerator');
 const {
   INDIAN_MOBILE_PATTERN,
   normalizeEmail,
@@ -21,9 +37,42 @@ const {
   isStrongPassword,
   validateRegistration
 } = require('../utils/authValidation');
+const isTransientMongoError = (error) => {
+  const transientNames = new Set([
+    'MongoNetworkError',
+    'MongoServerSelectionError',
+    'MongoNetworkTimeoutError',
+    'MongooseServerSelectionError'
+  ]);
+  return transientNames.has(error?.name) || ['ECONNRESET', 'ETIMEDOUT'].includes(error?.code);
+};
+
+const withDbReconnectRetry = async (operation) => {
+  try {
+    return await operation();
+  } catch (error) {
+    if (!isTransientMongoError(error)) {
+      throw error;
+    }
+    try {
+      await connectDB();
+    } catch {
+      throw error;
+    }
+    return operation();
+  }
+};
+
 const respondAuthError = (res, error, operation, fallbackMessage) => {
-  if (error instanceof OtpServiceError) {
+  if (error instanceof OtpServiceError || error instanceof RegistrationChallengeError) {
     return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+  if (isTransientMongoError(error)) {
+    console.error(`[Auth] ${operation} hit temporary database network error (${error?.name || 'Error'}).`);
+    return res.status(503).json({
+      success: false,
+      message: 'Database connection was temporarily interrupted. Please try again in a moment.'
+    });
   }
   if (error?.code === 11000) {
     return res.status(409).json({
@@ -36,15 +85,33 @@ const respondAuthError = (res, error, operation, fallbackMessage) => {
 };
 
 const getCustomerAccess = async () => {
-  const shop = await Shop.findOne({ isActive: true }).select('settings.customerAccess');
-  const access = shop?.settings?.customerAccess;
+  const settings = await getCustomerSystemSettings();
   return {
-    customerLoginEnabled: access?.customerLoginEnabled !== false,
-    customerRegistrationEnabled: access?.customerRegistrationEnabled !== false,
-    temporaryUnavailable: access?.temporaryUnavailable === true,
-    unavailableTitle: access?.unavailableTitle || 'Temporarily Unavailable',
-    unavailableMessage: access?.unavailableMessage || ''
+    customerLoginEnabled: settings.customerSystemEnabled,
+    customerRegistrationEnabled: settings.customerSystemEnabled,
+    temporaryUnavailable: settings.maintenanceMode,
+    unavailableTitle: settings.maintenanceTitle,
+    unavailableMessage: settings.maintenanceReason
   };
+};
+
+const getRegistrationChallenge = async (req, res) => {
+  try {
+    const access = await getCustomerAccess();
+    if (access.temporaryUnavailable || !access.customerRegistrationEnabled) {
+      return sendCustomerAccessDisabled(res, access, 'register');
+    }
+    const previousChallengeId = req.body?.previousChallengeId || null;
+    const challenge = await createChallenge(previousChallengeId);
+    return res.status(200).json({
+      success: true,
+      challengeId: challenge.challengeId,
+      svgDataUri: challenge.svgDataUri,
+      expiresInSeconds: challenge.expiresInSeconds
+    });
+  } catch (error) {
+    return respondAuthError(res, error, 'registration challenge', 'Verification challenge could not be generated.');
+  }
 };
 
 const sendCustomerAccessDisabled = (res, access, action) => res.status(403).json({
@@ -57,9 +124,6 @@ const sendCustomerAccessDisabled = (res, access, action) => res.status(403).json
   maintenanceMessage: access.unavailableMessage || 'Customer services are temporarily unavailable. Please try again later.',
   access
 });
-
-const createCustomerCode = () =>
-  `CUST-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
 const createCustomerAddresses = ({ address, city, state, pincode }) => {
   if (!address || !city || !state || !pincode) return [];
@@ -107,6 +171,18 @@ const registerCustomer = async (req, res) => {
       return res.status(400).json({ success: false, message: validation.error });
     }
 
+    const challengeCheck = await verifyAndConsumeChallenge({
+      challengeId: req.body?.challengeId,
+      code: req.body?.captchaCode
+    });
+    if (!challengeCheck.valid) {
+      return res.status(challengeCheck.statusCode || 400).json({
+        success: false,
+        code: 'CAPTCHA_VERIFICATION_FAILED',
+        message: challengeCheck.message
+      });
+    }
+
     const { fullName, username, email, phone, password } = validation.value;
     const duplicate = await User.findOne({
       $or: [{ email }, { phone }, { username }]
@@ -134,7 +210,6 @@ const registerCustomer = async (req, res) => {
       pincode: String(req.body.pincode || '').trim()
     };
     const defaultShop = await Shop.findOne({ isActive: true }).select('_id');
-    const customerId = createCustomerCode();
     
     // Create User with real password (bcrypt hashed by pre-save hook)
     user = await User.create({
@@ -148,24 +223,29 @@ const registerCustomer = async (req, res) => {
       shopId: defaultShop ? defaultShop._id : null
     });
 
-    customer = await Customer.create({
-      userId: user._id,
-      customerId,
-      fullName: user.name,
-      username,
-      email: user.email,
-      phone,
-      isPhoneVerified: false,
-      addresses: createCustomerAddresses(registration)
+    customer = await createWithSequentialId({
+      Model: Customer,
+      idField: 'customerId',
+      prefix: CUSTOMER_ID_PREFIX,
+      createDoc: (customerId) => Customer.create({
+        userId: user._id,
+        customerId,
+        fullName: user.name,
+        username,
+        email: user.email,
+        phone,
+        isPhoneVerified: false,
+        addresses: createCustomerAddresses(registration)
+      })
     });
 
-    await createAndSendOtp(email, 'EMAIL_VERIFICATION', { channel: 'email' });
+    const token = generateToken(user);
 
-    return res.status(202).json({
+    return res.status(201).json({
       success: true,
-      requiresEmailVerification: true,
       welcomeMessage: `Welcome ${user.name}!`,
-      message: `Registration successful. A verification code was sent to ${email}.`,
+      message: 'Registration completed successfully.',
+      token,
       user: {
         id: user._id,
         name: user.name,
@@ -349,29 +429,32 @@ const loginStaff = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Please provide Staff ID, Username or Email and password' });
     }
 
-    // 1. Search Staff profile
-    let staff = await Staff.findOne({
-      $or: [
-        { staffId: inputId.toUpperCase() },
-        { email: inputId.toLowerCase() },
-        { username: inputId.toLowerCase() }
-      ]
-    }).populate('shopId').populate('branchId');
-
-    let user = null;
-    if (staff) {
-      user = await User.findById(staff.userId).select('+password');
-    } else {
-      user = await User.findOne({
+    // 1. Search Staff profile (retried once automatically on transient network drops)
+    let { staff, user } = await withDbReconnectRetry(async () => {
+      let foundStaff = await Staff.findOne({
         $or: [
+          { staffId: inputId.toUpperCase() },
           { email: inputId.toLowerCase() },
           { username: inputId.toLowerCase() }
         ]
-      }).select('+password');
-      if (user && user.role === 'staff') {
-        staff = await Staff.findOne({ userId: user._id }).populate('shopId').populate('branchId');
+      }).populate('shopId').populate('branchId');
+
+      let foundUser = null;
+      if (foundStaff) {
+        foundUser = await User.findById(foundStaff.userId).select('+password');
+      } else {
+        foundUser = await User.findOne({
+          $or: [
+            { email: inputId.toLowerCase() },
+            { username: inputId.toLowerCase() }
+          ]
+        }).select('+password');
+        if (foundUser && foundUser.role === 'staff') {
+          foundStaff = await Staff.findOne({ userId: foundUser._id }).populate('shopId').populate('branchId');
+        }
       }
-    }
+      return { staff: foundStaff, user: foundUser };
+    });
 
     if (!user || !staff || user.role !== 'staff') {
       return res.status(401).json({ success: false, message: 'Invalid Username/Email or Password.' });
@@ -780,8 +863,87 @@ const resetPassword = async (req, res) => {
  * @access  Public
  */
 const forgotPasswordEmail = async (req, res) => {
-  req.body = { ...req.body, identifier: req.body?.email, channel: 'email' };
-  return forgotPassword(req, res);
+  try {
+    const cleanEmail = normalizeEmail(req.body?.email || req.body?.identifier);
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a valid registered email address.'
+      });
+    }
+
+    if (!isEmailConfigured()) {
+      return res.status(503).json({
+        success: false,
+        code: 'EMAIL_NOT_CONFIGURED',
+        message: 'Password reset emails cannot be sent right now because SMTP email settings are not configured on the server.'
+      });
+    }
+
+    const user = await User.findOne({ email: cleanEmail });
+    if (user && user.isActive) {
+      const rawToken = user.getResetPasswordToken();
+      user.resetPasswordExpire = new Date(Date.now() + 15 * 60 * 1000);
+      await user.save({ validateBeforeSave: false });
+
+      const appBaseUrl = (
+        process.env.FRONTEND_URL ||
+        process.env.APP_URL ||
+        req.get('origin') ||
+        'http://localhost:5172'
+      ).replace(/\/+$/, '');
+      const resetUrl = `${appBaseUrl}/reset-password/${rawToken}`;
+
+      await sendPasswordResetLink({
+        to: user.email,
+        name: user.name,
+        resetUrl,
+        expiresInMinutes: 15
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'If an account with that email address exists, a password reset link has been sent.'
+    });
+  } catch (error) {
+    return respondAuthError(res, error, 'forgot password email', 'Could not send password reset email. Please check email server configuration.');
+  }
+};
+
+const verifyResetPasswordToken = async (req, res) => {
+  try {
+    const { token } = req.params;
+    if (!token || String(token).trim().length < 20) {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        message: 'Invalid or expired password reset link. Please request a new one.'
+      });
+    }
+
+    const hashedToken = crypto
+      .createHash('sha256')
+      .update(String(token).trim())
+      .digest('hex');
+
+    const user = await User.findOne({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpire: { $gt: Date.now() }
+    }).select('_id');
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        message: 'Invalid or expired password reset link. Please request a new one.'
+      });
+    }
+
+    return res.status(200).json({ success: true, valid: true });
+  } catch (error) {
+    return respondAuthError(res, error, 'verify reset token', 'Could not verify password reset link.');
+  }
 };
 
 /**
@@ -807,13 +969,13 @@ const resetPasswordWithToken = async (req, res) => {
 
     const hashedToken = crypto
       .createHash('sha256')
-      .update(token)
+      .update(String(token).trim())
       .digest('hex');
 
     const user = await User.findOne({
       resetPasswordToken: hashedToken,
       resetPasswordExpire: { $gt: Date.now() }
-    });
+    }).select('+password');
 
     if (!user) {
       return res.status(400).json({
@@ -1058,6 +1220,7 @@ const changePassword = async (req, res) => {
 };
 
 module.exports = {
+  getRegistrationChallenge,
   registerCustomer,
   loginCustomer,
   loginStaff,
@@ -1067,6 +1230,7 @@ module.exports = {
   forgotPassword,
   resetPassword,
   forgotPasswordEmail,
+  verifyResetPasswordToken,
   resetPasswordWithToken,
   getMe,
   updateProfile,

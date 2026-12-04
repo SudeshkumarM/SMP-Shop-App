@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import SmpLogo from '../../components/common/SmpLogo';
 
 const AdminLogin = () => {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, triggerAuthSplash } = useAuth();
   const { addToast } = useToast();
 
   const [adminIdOrEmail, setAdminIdOrEmail] = useState('');
@@ -25,7 +26,8 @@ const AdminLogin = () => {
     setLoading(false);
 
     if (result.success) {
-      navigate('/admin/dashboard');
+      await triggerAuthSplash('Admin Console');
+      navigate('/go-to-smp-admin/dashboard');
     }
   };
 
@@ -35,11 +37,8 @@ const AdminLogin = () => {
         <div className="col-lg-5 col-md-7 col-sm-9">
           <div className="smp-card p-4 p-md-5 shadow-lg" style={{ backgroundColor: '#1E293B', borderColor: '#334155' }}>
             <div className="text-center mb-4">
-              <div
-                className="d-inline-flex align-items-center justify-content-center text-white rounded-3 shadow mb-2"
-                style={{ width: '48px', height: '48px', fontSize: '1.4rem', backgroundColor: '#0F172A', border: '1px solid #334155' }}
-              >
-                <i className="bi bi-shield-check text-primary"></i>
+              <div className="mb-3">
+                <SmpLogo height={40} />
               </div>
               <h3 className="fw-bold brand-font mb-1 text-white">Admin Management Portal</h3>
               <p className="text-muted small">Store operations, inventory, staff, orders & reports</p>

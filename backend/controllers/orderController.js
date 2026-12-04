@@ -367,6 +367,7 @@ const getMyOrders = async (req, res) => {
 const getOrdersForManagement = async (req, res) => {
   try {
     const filter = {};
+    const { status, includeCancelled } = req.query;
 
     if (req.user.role !== 'owner') {
       if (!req.user.shopId) {
@@ -375,6 +376,12 @@ const getOrdersForManagement = async (req, res) => {
 
       filter.shopId = req.user.shopId;
       if (req.user.branchId) filter.branchId = req.user.branchId;
+    }
+
+    if (status && typeof status === 'string') {
+      filter.orderStatus = status.trim().toUpperCase();
+    } else if (includeCancelled !== 'true') {
+      filter.orderStatus = { $ne: 'CANCELLED' };
     }
 
     const orders = await Order.find(filter).sort({ createdAt: -1 });
@@ -657,11 +664,44 @@ const cancelMyOrder = async (req, res) => {
   }
 };
 
+const deleteCancelledOrder = async (req, res) => {
+  try {
+    const filter = { _id: req.params.id };
+    if (req.user.role !== 'owner') {
+      if (!req.user.shopId) {
+        return res.status(403).json({ success: false, message: 'Your account is not assigned to a shop.' });
+      }
+      filter.shopId = req.user.shopId;
+      if (req.user.branchId) filter.branchId = req.user.branchId;
+    }
+
+    const order = await Order.findOne(filter);
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found.' });
+    }
+    if (order.orderStatus !== 'CANCELLED') {
+      return res.status(409).json({
+        success: false,
+        message: 'Only CANCELLED orders can be deleted from Order Management.'
+      });
+    }
+
+    await Order.findByIdAndDelete(order._id);
+    return res.status(200).json({
+      success: true,
+      message: `Cancelled order ${order.orderNumber} deleted permanently.`
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 module.exports = {
   createOrder,
   getMyOrders,
   getOrdersForManagement,
   getOrderById,
   updateOrderStatus,
-  cancelMyOrder
+  cancelMyOrder,
+  deleteCancelledOrder
 };

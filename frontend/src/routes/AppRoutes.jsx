@@ -1,5 +1,6 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 // Layouts
 import PublicLayout from '../layouts/PublicLayout';
@@ -100,6 +101,20 @@ const NotFound = () => (
   </div>
 );
 
+// Safe handler for legacy direct portal paths without weakening access control or exposing entry URLs
+const LegacyPortalRedirect = ({ oldPrefix, newPrefix, allowedRoles }) => {
+  const { user, isAuthenticated, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) return null;
+  if (!isAuthenticated || !user || !allowedRoles.includes(user.role)) {
+    return <NotFound />;
+  }
+
+  const suffix = location.pathname.slice(oldPrefix.length);
+  return <Navigate to={`${newPrefix}${suffix || '/dashboard'}`} replace />;
+};
+
 const AppRoutes = () => {
   return (
     <Routes>
@@ -145,10 +160,10 @@ const AppRoutes = () => {
           }
         />
 
-        {/* Separate Login Portals */}
-        <Route path="/staff/login" element={<StaffLogin />} />
-        <Route path="/admin/login" element={<AdminLogin />} />
-        <Route path="/owner/login" element={<OwnerLogin />} />
+        {/* Separate Custom Login Portals */}
+        <Route path="/go-to-smp-staff/login" element={<StaffLogin />} />
+        <Route path="/go-to-smp-admin/login" element={<AdminLogin />} />
+        <Route path="/go-to-smp-owner/login" element={<OwnerLogin />} />
 
         {/* 404 Fallback */}
         <Route path="/404" element={<NotFound />} />
@@ -176,17 +191,17 @@ const AppRoutes = () => {
       </Route>
 
       {/* ============================================================ */}
-      {/* 3. STAFF MODULE (With Staff POS Sidebar & TopHeader)         */}
+      {/* 3. STAFF MODULE (/go-to-smp-staff)                           */}
       {/* ============================================================ */}
       <Route
-        path="/staff"
+        path="/go-to-smp-staff"
         element={
           <ProtectedRoute allowedRoles={['staff', 'admin', 'owner']}>
             <StaffLayout />
           </ProtectedRoute>
         }
       >
-        <Route index element={<Navigate to="/staff/dashboard" replace />} />
+        <Route index element={<Navigate to="/go-to-smp-staff/dashboard" replace />} />
         <Route path="dashboard" element={<StaffDashboard />} />
         <Route path="billing" element={<StaffBilling />} />
         <Route path="billing-history" element={<StaffBillingHistory />} />
@@ -198,17 +213,17 @@ const AppRoutes = () => {
       </Route>
 
       {/* ============================================================ */}
-      {/* 4. ADMIN MODULE (With Admin Sidebar & TopHeader)             */}
+      {/* 4. ADMIN MODULE (/go-to-smp-admin)                           */}
       {/* ============================================================ */}
       <Route
-        path="/admin"
+        path="/go-to-smp-admin"
         element={
           <ProtectedRoute allowedRoles={['admin', 'owner']}>
             <AdminLayout />
           </ProtectedRoute>
         }
       >
-        <Route index element={<Navigate to="/admin/dashboard" replace />} />
+        <Route index element={<Navigate to="/go-to-smp-admin/dashboard" replace />} />
         <Route path="dashboard" element={<AdminDashboard />} />
         <Route path="customers" element={<AdminCustomers />} />
         <Route path="staff" element={<AdminStaff />} />
@@ -231,17 +246,17 @@ const AppRoutes = () => {
       </Route>
 
       {/* ============================================================ */}
-      {/* 5. OWNER MODULE (With Owner Executive Sidebar & TopHeader)    */}
+      {/* 5. OWNER MODULE (/go-to-smp-owner)                           */}
       {/* ============================================================ */}
       <Route
-        path="/owner"
+        path="/go-to-smp-owner"
         element={
           <ProtectedRoute allowedRoles={['owner']}>
             <OwnerLayout />
           </ProtectedRoute>
         }
       >
-        <Route index element={<Navigate to="/owner/dashboard" replace />} />
+        <Route index element={<Navigate to="/go-to-smp-owner/dashboard" replace />} />
         <Route path="dashboard" element={<OwnerDashboard />} />
         <Route path="shops" element={<OwnerShops />} />
         <Route path="branches" element={<OwnerBranches />} />
@@ -268,6 +283,11 @@ const AppRoutes = () => {
         <Route path="settings" element={<OwnerSettings />} />
         <Route path="help" element={<OwnerHelp />} />
       </Route>
+
+      {/* Legacy portal paths: only authenticated matching role is redirected; unauthenticated sees 404 */}
+      <Route path="/staff/*" element={<LegacyPortalRedirect oldPrefix="/staff" newPrefix="/go-to-smp-staff" allowedRoles={['staff', 'admin', 'owner']} />} />
+      <Route path="/admin/*" element={<LegacyPortalRedirect oldPrefix="/admin" newPrefix="/go-to-smp-admin" allowedRoles={['admin', 'owner']} />} />
+      <Route path="/owner/*" element={<LegacyPortalRedirect oldPrefix="/owner" newPrefix="/go-to-smp-owner" allowedRoles={['owner']} />} />
 
       {/* Catch-all */}
       <Route path="*" element={<Navigate to="/404" replace />} />

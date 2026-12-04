@@ -4,12 +4,13 @@ const DEFAULT_MAINTENANCE_REASON =
   'Our customer services are temporarily unavailable due to scheduled system maintenance.';
 
 const getCustomerSystemSettings = async (shopId = null) => {
-  const shopQuery = shopId
-    ? Shop.findById(shopId)
-    : Shop.findOne({ isActive: true }).sort({ createdAt: 1, _id: 1 });
-  const shop = await shopQuery
-    .select('settings.customerSystem settings.customerAccess')
-    .lean();
+  const shop = shopId
+    ? await Shop.findById(shopId).select('settings.customerSystem settings.customerAccess').lean()
+    : (
+        await Shop.findOne({ isActive: true }).sort({ createdAt: 1, _id: 1 }).select('settings.customerSystem settings.customerAccess').lean()
+      ) || (
+        await Shop.findOne({}).sort({ createdAt: 1, _id: 1 }).select('settings.customerSystem settings.customerAccess').lean()
+      );
 
   const system = shop?.settings?.customerSystem;
   const access = shop?.settings?.customerAccess;

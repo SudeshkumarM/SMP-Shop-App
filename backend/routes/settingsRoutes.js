@@ -37,7 +37,8 @@ const getCustomerSystem = async (req, res) => {
 
 const updateCustomerSystem = async (req, res) => {
   try {
-    const shop = await Shop.findOne({ isActive: true }).sort({ createdAt: 1, _id: 1 });
+    const shop = (await Shop.findOne({ isActive: true }).sort({ createdAt: 1, _id: 1 })) ||
+      (await Shop.findOne({}).sort({ createdAt: 1, _id: 1 }));
     if (!shop) {
       return res.status(404).json({ success: false, message: 'Shop settings record not found.' });
     }
@@ -56,8 +57,15 @@ const updateCustomerSystem = async (req, res) => {
       ? req.body.maintenanceTitle.trim().slice(0, 120) || 'Temporarily Unavailable'
       : existing.maintenanceTitle || currentSettings.maintenanceTitle;
     const maintenanceReason = typeof req.body.maintenanceReason === 'string'
-      ? req.body.maintenanceReason.slice(0, 1000)
+      ? req.body.maintenanceReason.trim().slice(0, 1000)
       : existing.maintenanceReason || currentSettings.maintenanceReason;
+
+    if ((!customerSystemEnabled || maintenanceMode) && !maintenanceReason) {
+      return res.status(400).json({
+        success: false,
+        message: 'A reason is required before turning off customer services.'
+      });
+    }
 
     shop.settings = shop.settings || {};
     shop.settings.customerSystem = {

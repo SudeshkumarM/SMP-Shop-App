@@ -12,6 +12,11 @@ const Coupon = require('../models/Coupon');
 const WhatsAppLog = require('../models/WhatsAppLog');
 const WhatsAppService = require('../services/whatsappService');
 const { emitRealtimeUpdate } = require('../utils/realtime');
+const {
+  CUSTOMER_ID_PREFIX,
+  STAFF_ID_PREFIX,
+  createWithSequentialId
+} = require('../utils/idGenerator');
 const xlsx = require('xlsx');
 
 /**
@@ -28,18 +33,18 @@ const getAdminDashboardStats = async (req, res) => {
     const totalCustomers = await Customer.countDocuments();
     const totalStaff = await Staff.countDocuments({ ...filter, isActive: true });
     const totalProducts = await Product.countDocuments({ ...filter, isActive: true });
-    const totalOrders = await Order.countDocuments(filter);
+    const totalOrders = await Order.countDocuments({ ...filter, orderStatus: { $ne: 'CANCELLED' } });
 
-    // 2. Sales Math: Today's and Monthly Sales
+    // 2. Sales Math: Today's and Monthly Sales (exclude cancelled orders)
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
     const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
 
-    const todayOrders = await Order.find({ ...filter, createdAt: { $gte: today } });
+    const todayOrders = await Order.find({ ...filter, orderStatus: { $ne: 'CANCELLED' }, createdAt: { $gte: today } });
     const todaySales = todayOrders.reduce((sum, o) => sum + (o.grandTotal || 0), 0);
 
-    const monthOrders = await Order.find({ ...filter, createdAt: { $gte: firstDayOfMonth } });
+    const monthOrders = await Order.find({ ...filter, orderStatus: { $ne: 'CANCELLED' }, createdAt: { $gte: firstDayOfMonth } });
     const monthlySales = monthOrders.reduce((sum, o) => sum + (o.grandTotal || 0), 0);
 
     // 3. Low stock alerts
@@ -50,7 +55,7 @@ const getAdminDashboardStats = async (req, res) => {
     }).select('name sku barcode availableQuantity lowStockThreshold finalPrice images');
 
     // 4. Recent Transactions
-    const recentTransactions = await Invoice.find(filter)
+    const recentTransactions = await Invoice.find({ ...filter, isDeleted: false })
       .sort({ createdAt: -1 })
       .limit(8)
       .populate('staffId', 'fullName staffId');
@@ -62,6 +67,7 @@ const getAdminDashboardStats = async (req, res) => {
 
     const pastWeekOrders = await Order.find({
       ...filter,
+      orderStatus: { $ne: 'CANCELLED' },
       createdAt: { $gte: sevenDaysAgo }
     });
 
@@ -159,22 +165,26 @@ const createAdminCustomer = async (req, res) => {
       isPhoneVerified: true
     });
 
-    const custCount = await Customer.countDocuments();
-    const customer = await Customer.create({
-      userId: user._id,
-      customerId: `CUST-${custCount + 1001}`,
-      fullName,
-      email: user.email,
-      phone,
-      isPhoneVerified: true,
-      addresses: street ? [{
-        title: 'Home',
-        street,
-        city: city || 'Chennai',
-        state: state || 'Tamil Nadu',
-        pincode: pincode || '600001',
-        isDefault: true
-      }] : []
+    const customer = await createWithSequentialId({
+      Model: Customer,
+      idField: 'customerId',
+      prefix: CUSTOMER_ID_PREFIX,
+      createDoc: (customerId) => Customer.create({
+        userId: user._id,
+        customerId,
+        fullName,
+        email: user.email,
+        phone,
+        isPhoneVerified: true,
+        addresses: street ? [{
+          title: 'Home',
+          street,
+          city: city || 'Chennai',
+          state: state || 'Tamil Nadu',
+          pincode: pincode || '600001',
+          isDefault: true
+        }] : []
+      })
     });
 
     res.status(201).json({ success: true, message: 'Customer created successfully', customer });
@@ -220,10 +230,31 @@ const deleteAdminCustomer = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Customer not found' });
     }
 
-    await User.findByIdAndDelete(customer.userId);
+    const user = customer.userId ? await User.findById(customer.userId) : null;
+    if (user && user.role === 'owner') {
+      return res.status(403).json({ success: false, message: 'Protected Owner accounts cannot be deleted.' });
+    }
+    if (String(customer.userId) === String(req.user._id)) {
+      return res.status(403).json({ success: false, message: 'You cannot delete your own active session account.' });
+    }
+
+    const activeOrdersCount = await Order.countDocuments({
+      customerId: customer._id,
+      orderStatus: { $in: ['PLACED', 'CONFIRMED', 'PROCESSING', 'SHIPPED'] }
+    });
+    if (activeOrdersCount > 0) {
+      return res.status(409).json({
+        success: false,
+        message: `Cannot delete customer with ${activeOrdersCount} active order(s) in progress. Block or complete orders first.`
+      });
+    }
+
+    if (customer.userId) {
+      await User.findByIdAndDelete(customer.userId);
+    }
     await Customer.findByIdAndDelete(customer._id);
 
-    res.status(200).json({ success: true, message: 'Customer removed' });
+    res.status(200).json({ success: true, message: 'Customer account deleted permanently' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -237,9 +268,9 @@ const exportCustomersExcel = async (req, res) => {
       'Full Name': c.fullName,
       'Email': c.email,
       'Phone': c.phone,
-      'Total Purchases': c.totalPurchases,
-      'Total Spent (₹)': c.totalSpent,
-      'Loyalty Points': c.loyaltyPoints,
+      'Total Purchases': c.totalPurchases || 0,
+      'Total Spent (₹)': Number(c.totalSpend || 0),
+      'Loyalty Points': c.loyaltyPoints || 0,
       'Status': c.isBlocked ? 'Blocked' : 'Active',
       'Joined Date': c.createdAt ? c.createdAt.toISOString().split('T')[0] : ''
     }));
@@ -280,8 +311,9 @@ const getAdminStaffList = async (req, res) => {
 
 const createStaffAccount = async (req, res) => {
   try {
-    const { fullName, email, phone, department, jobRole, salary, tempPassword } = req.body;
+    const { fullName, email, phone, department, jobRole, salary, tempPassword, branchId: requestedBranchId } = req.body;
     const shopId = req.user.shopId || req.body.shopId;
+    const branchId = req.user.branchId || requestedBranchId || null;
 
     if (!fullName || !email || !phone || !department) {
       return res.status(400).json({ success: false, message: 'Please provide all required staff fields' });
@@ -297,10 +329,6 @@ const createStaffAccount = async (req, res) => {
 
     const passwordToUse = tempPassword || 'Staff123!';
 
-    // Generate unique Staff ID: STF-1001 onwards
-    const staffCount = await Staff.countDocuments();
-    const staffId = `STF-${staffCount + 1001}`;
-
     const user = await User.create({
       name: fullName,
       email: email.toLowerCase(),
@@ -308,25 +336,30 @@ const createStaffAccount = async (req, res) => {
       password: passwordToUse,
       role: 'staff',
       shopId,
-      branchId: req.user.branchId || null
+      branchId
     });
 
-    const staff = await Staff.create({
-      userId: user._id,
-      staffId,
-      shopId,
-      branchId: req.user.branchId || null,
-      fullName,
-      email: user.email,
-      phone,
-      department,
-      jobRole: jobRole || 'Billing / POS Operator',
-      salary: salary || 0
+    const staff = await createWithSequentialId({
+      Model: Staff,
+      idField: 'staffId',
+      prefix: STAFF_ID_PREFIX,
+      createDoc: (staffId) => Staff.create({
+        userId: user._id,
+        staffId,
+        shopId,
+        branchId,
+        fullName,
+        email: user.email,
+        phone,
+        department,
+        jobRole: jobRole || 'Billing / POS Operator',
+        salary: salary || 0
+      })
     });
 
     res.status(201).json({
       success: true,
-      message: `Staff account created with ID: ${staffId}`,
+      message: `Staff account created with ID: ${staff.staffId}`,
       staff,
       temporaryPassword: passwordToUse
     });
@@ -337,20 +370,37 @@ const createStaffAccount = async (req, res) => {
 
 const updateStaffAccount = async (req, res) => {
   try {
-    const { fullName, email, phone, department, jobRole, salary, isActive } = req.body;
+    const { fullName, email, phone, department, jobRole, salary, isActive, branchId } = req.body;
     const staff = await Staff.findById(req.params.id);
 
     if (!staff) {
       return res.status(404).json({ success: false, message: 'Staff member not found' });
     }
 
-    if (fullName) staff.fullName = fullName;
-    if (email) staff.email = email.toLowerCase();
-    if (phone) staff.phone = phone;
+    if (email) {
+      const normalizedEmail = email.toLowerCase().trim();
+      const dupEmail = await User.findOne({ email: normalizedEmail, _id: { $ne: staff.userId } });
+      if (dupEmail) {
+        return res.status(409).json({ success: false, message: 'Another account already uses this email.' });
+      }
+      staff.email = normalizedEmail;
+    }
+
+    if (phone) {
+      const cleanPhone = String(phone).trim();
+      const dupPhone = await User.findOne({ phone: cleanPhone, _id: { $ne: staff.userId } });
+      if (dupPhone) {
+        return res.status(409).json({ success: false, message: 'Another account already uses this phone number.' });
+      }
+      staff.phone = cleanPhone;
+    }
+
+    if (fullName !== undefined && String(fullName).trim()) staff.fullName = String(fullName).trim();
     if (department) staff.department = department;
-    if (jobRole) staff.jobRole = jobRole;
-    if (salary !== undefined) staff.salary = salary;
-    if (isActive !== undefined) staff.isActive = isActive;
+    if (jobRole !== undefined) staff.jobRole = jobRole;
+    if (salary !== undefined) staff.salary = Number(salary) || 0;
+    if (branchId !== undefined) staff.branchId = branchId || null;
+    if (isActive !== undefined) staff.isActive = Boolean(isActive);
 
     await staff.save();
 
@@ -358,10 +408,18 @@ const updateStaffAccount = async (req, res) => {
       name: staff.fullName,
       email: staff.email,
       phone: staff.phone,
+      branchId: staff.branchId,
       isActive: staff.isActive
     });
 
-    res.status(200).json({ success: true, message: 'Staff details updated', staff });
+    await staff.populate('shopId', 'name');
+    await staff.populate('branchId', 'name');
+
+    res.status(200).json({
+      success: true,
+      message: isActive === true ? 'Staff account activated' : isActive === false ? 'Staff account deactivated' : 'Staff details updated',
+      staff
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -394,10 +452,20 @@ const deleteStaffAccount = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Staff member not found' });
     }
 
-    await User.findByIdAndDelete(staff.userId);
+    const user = staff.userId ? await User.findById(staff.userId) : null;
+    if (user && user.role === 'owner') {
+      return res.status(403).json({ success: false, message: 'Protected Owner accounts cannot be deleted.' });
+    }
+    if (String(staff.userId) === String(req.user._id)) {
+      return res.status(403).json({ success: false, message: 'You cannot delete your own active session account.' });
+    }
+
+    if (staff.userId) {
+      await User.findByIdAndDelete(staff.userId);
+    }
     await Staff.findByIdAndDelete(staff._id);
 
-    res.status(200).json({ success: true, message: 'Staff member removed' });
+    res.status(200).json({ success: true, message: 'Staff member deleted permanently' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -411,10 +479,15 @@ const deleteStaffAccount = async (req, res) => {
 const getInventoryStatus = async (req, res) => {
   try {
     const shopId = req.user.shopId;
-    const filter = shopId ? { shopId } : {};
+    const filter = shopId && req.user.role !== 'owner' ? { shopId } : {};
+    const targetBranchId = req.user.branchId || req.query.branchId;
+    if (targetBranchId) {
+      filter.branchId = targetBranchId;
+    }
 
     const inventoryList = await Inventory.find(filter)
-      .populate('productId', 'name sku barcode images availableQuantity lowStockThreshold sellingPrice costPrice')
+      .populate('productId', 'name sku barcode images availableQuantity lowStockThreshold sellingPrice costPrice branchId')
+      .populate('branchId', 'name branchCode')
       .sort({ currentStock: 1 });
 
     const totalStockUnits = inventoryList.reduce((sum, item) => sum + (item.currentStock || 0), 0);

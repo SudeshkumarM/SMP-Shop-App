@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { downloadPdfReport } from '../../utils/exportReports';
 
 const AdminCustomers = () => {
   const [customers, setCustomers] = useState([]);
@@ -122,16 +123,57 @@ const AdminCustomers = () => {
     try {
       const res = await api.delete(`/admin/customers/${id}`);
       if (res.data.success) {
-        addToast('Customer removed', 'info');
+        addToast(res.data.message || 'Customer removed', 'info');
         fetchCustomers();
       }
     } catch (e) {
-      addToast('Failed to delete customer', 'error');
+      addToast(e.response?.data?.message || 'Failed to delete customer', 'error');
     }
   };
 
-  const handleExportExcel = () => {
-    window.open('/api/admin/customers/export-excel', '_blank');
+  const handleExportExcel = async () => {
+    try {
+      const res = await api.get('/admin/customers/export-excel', { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'smp-customers.xlsx');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      addToast('Customers Excel exported successfully', 'success');
+    } catch (err) {
+      addToast(err.response?.data?.message || 'Failed to export customers Excel', 'error');
+    }
+  };
+
+  const handleExportPdf = () => {
+    if (customers.length === 0) {
+      addToast('No customers available to export', 'warning');
+      return;
+    }
+    downloadPdfReport({
+      filename: 'smp-customers',
+      title: 'SMP Customer Directory Report',
+      subtitle: search ? `Search Filter: ${search}` : 'All Registered & POS Customers',
+      summaryItems: [
+        { label: 'Total Customers', value: customers.length },
+        { label: 'Active', value: customers.filter((c) => !c.isBlocked).length },
+        { label: 'Blocked', value: customers.filter((c) => c.isBlocked).length },
+      ],
+      columns: [
+        { header: 'Customer ID', accessor: (c) => c.customerId || '' },
+        { header: 'Full Name', accessor: (c) => c.fullName || '' },
+        { header: 'Phone', accessor: (c) => c.phone || '' },
+        { header: 'Email', accessor: (c) => c.email || '-' },
+        { header: 'Orders', accessor: (c) => c.totalOrders || 0 },
+        { header: 'Total Spend', accessor: (c) => `INR ${Number(c.totalSpend || c.totalSpent || 0).toFixed(2)}` },
+        { header: 'Status', accessor: (c) => (c.isBlocked ? 'Blocked' : 'Active') },
+      ],
+      rows: customers,
+    });
+    addToast('Customers PDF exported successfully', 'success');
   };
 
   return (
@@ -142,9 +184,12 @@ const AdminCustomers = () => {
           <small className="text-muted">Manage shopper profiles, purchase history, activation status & exports</small>
         </div>
 
-        <div className="d-flex gap-2">
+        <div className="d-flex flex-wrap gap-2">
           <button onClick={handleExportExcel} className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold">
-            <i className="bi bi-file-earmark-excel me-1"></i> Export to Excel
+            <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+          </button>
+          <button onClick={handleExportPdf} className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold">
+            <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
           </button>
           <button onClick={() => setShowAddModal(true)} className="btn btn-primary btn-sm rounded-pill px-3 fw-semibold">
             <i className="bi bi-person-plus-fill me-1"></i> Add New Customer

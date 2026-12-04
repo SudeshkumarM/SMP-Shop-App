@@ -38,9 +38,11 @@ const StaffOrders = () => {
     }
   };
 
-  const filteredOrders = statusFilter
-    ? orders.filter(o => o.orderStatus === statusFilter)
-    : orders;
+  const filteredOrders = orders.filter((o) => {
+    if (o.orderStatus === 'CANCELLED') return false;
+    if (statusFilter && o.orderStatus !== statusFilter) return false;
+    return true;
+  });
 
   return (
     <div className="fade-in">

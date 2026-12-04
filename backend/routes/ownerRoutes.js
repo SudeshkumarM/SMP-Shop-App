@@ -8,6 +8,8 @@ const {
   deleteShop,
   getBranches,
   createBranch,
+  updateBranch,
+  deleteBranch,
   getAdmins,
   createAdmin,
   updateAdmin,
@@ -18,6 +20,8 @@ const {
   deleteInvestment,
   getExpenses,
   createExpense,
+  updateExpense,
+  deleteExpense,
   getProfitLossReport
 } = require('../controllers/ownerController');
 const { protect, authorize } = require('../middleware/authMiddleware');
@@ -38,15 +42,17 @@ router.get('/whatsapp-settings', getWhatsAppSettings);
 router.put('/whatsapp-settings', updateWhatsAppSettings);
 router.get('/whatsapp-logs', getWhatsAppLogs);
 
-// Store Management
+// Store Management (Owner Only)
 router.get('/shops', getShops);
 router.post('/shops', createShop);
 router.put('/shops/:id', updateShop);
 router.delete('/shops/:id', deleteShop);
 
-// Branch Management
+// Branch Management (Owner Only)
 router.get('/branches', getBranches);
 router.post('/branches', createBranch);
+router.put('/branches/:id', updateBranch);
+router.delete('/branches/:id', deleteBranch);
 
 // Admin Management
 router.get('/admins', getAdmins);
@@ -63,6 +69,8 @@ router.delete('/investments/:id', deleteInvestment);
 // Expense Management
 router.get('/expenses', getExpenses);
 router.post('/expenses', createExpense);
+router.put('/expenses/:id', updateExpense);
+router.delete('/expenses/:id', deleteExpense);
 
 // Profit & Loss
 router.get('/profit-loss', getProfitLossReport);

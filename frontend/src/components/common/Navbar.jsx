@@ -1,24 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
+import { usePwa } from '../../context/PwaContext';
+import SmpLogo from './SmpLogo';
 
 const Navbar = () => {
   const { user, isAuthenticated, logout } = useAuth();
   const { itemCount } = useCart();
+  const { canInstall, installLabel, triggerInstall } = usePwa();
   const navigate = useNavigate();
   const [keyword, setKeyword] = useState('');
-  const [installPrompt, setInstallPrompt] = useState(null);
-
-  useEffect(() => {
-    const handleInstallPrompt = (event) => {
-      event.preventDefault();
-      setInstallPrompt(event);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleInstallPrompt);
-    return () => window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
-  }, []);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -34,12 +26,6 @@ const Navbar = () => {
     navigate(redirectUrl);
   };
 
-  const handleInstall = async () => {
-    if (!installPrompt) return;
-    await installPrompt.prompt();
-    setInstallPrompt(null);
-  };
-
   return (
     <nav
       className="navbar navbar-expand-lg sticky-top shadow-sm py-2"
@@ -50,25 +36,11 @@ const Navbar = () => {
       }}
     >
       <div className="container">
-        {/* SMP Brand Logo */}
+        {/* SMP Official Brand Logo */}
         <Link to="/" className="navbar-brand d-flex align-items-center gap-2">
-          <div
-            className="d-flex align-items-center justify-content-center text-white rounded-3 shadow-sm"
-            style={{
-              width: '40px',
-              height: '40px',
-              fontSize: '1.25rem',
-              fontWeight: 800,
-              background: 'linear-gradient(135deg, var(--smp-royal-blue), var(--smp-royal-blue-hover))'
-            }}
-          >
-            S
-          </div>
-          <div>
-            <div className="brand-font fs-4 text-white lh-1 tracking-tight" style={{ letterSpacing: '-0.5px' }}>
-              SMP
-            </div>
-            <small className="fw-semibold" style={{ fontSize: '0.68rem', letterSpacing: '0.8px', color: '#38BDF8' }}>
+          <SmpLogo height={34} />
+          <div className="d-none d-sm-block">
+            <small className="fw-semibold d-block" style={{ fontSize: '0.68rem', letterSpacing: '0.9px', color: '#38BDF8' }}>
               OFFICIAL STORE
             </small>
           </div>
@@ -158,6 +130,21 @@ const Navbar = () => {
               </Link>
             </li>
 
+            {/* Top-bar PWA Install Option (Available for Guests & Signed-in Portals) */}
+            {canInstall && (
+              <li className="nav-item">
+                <button
+                  type="button"
+                  onClick={triggerInstall}
+                  className="btn btn-outline-info btn-sm px-3 rounded-pill fw-semibold d-inline-flex align-items-center gap-1"
+                  title={installLabel}
+                >
+                  <i className="bi bi-download"></i>
+                  <span>Install App</span>
+                </button>
+              </li>
+            )}
+
             {/* User Account / Login */}
             {isAuthenticated ? (
               <li className="nav-item dropdown">
@@ -188,27 +175,27 @@ const Navbar = () => {
 
                   {user.role === 'staff' && (
                     <>
-                      <li><Link to="/staff/dashboard" className="dropdown-item py-2"><i className="bi bi-speedometer2 me-2"></i>Staff Dashboard</Link></li>
-                      <li><Link to="/staff/billing" className="dropdown-item py-2 text-primary fw-bold"><i className="bi bi-receipt me-2"></i>POS Billing</Link></li>
+                      <li><Link to="/go-to-smp-staff/dashboard" className="dropdown-item py-2"><i className="bi bi-speedometer2 me-2"></i>Staff Dashboard</Link></li>
+                      <li><Link to="/go-to-smp-staff/billing" className="dropdown-item py-2 text-primary fw-bold"><i className="bi bi-receipt me-2"></i>POS Billing</Link></li>
                     </>
                   )}
 
                   {user.role === 'admin' && (
                     <>
-                      <li><Link to="/admin/dashboard" className="dropdown-item py-2"><i className="bi bi-speedometer2 me-2"></i>Admin Dashboard</Link></li>
+                      <li><Link to="/go-to-smp-admin/dashboard" className="dropdown-item py-2"><i className="bi bi-speedometer2 me-2"></i>Admin Dashboard</Link></li>
                     </>
                   )}
 
                   {user.role === 'owner' && (
                     <>
-                      <li><Link to="/owner/dashboard" className="dropdown-item py-2"><i className="bi bi-speedometer2 me-2"></i>Owner Dashboard</Link></li>
+                      <li><Link to="/go-to-smp-owner/dashboard" className="dropdown-item py-2"><i className="bi bi-speedometer2 me-2"></i>Owner Dashboard</Link></li>
                     </>
                   )}
 
-                  {installPrompt && (
+                  {canInstall && (
                     <li>
-                      <button type="button" onClick={handleInstall} className="dropdown-item py-2">
-                        <i className="bi bi-download me-2"></i>Install SMP App
+                      <button type="button" onClick={triggerInstall} className="dropdown-item py-2 text-info">
+                        <i className="bi bi-download me-2"></i>{installLabel}
                       </button>
                     </li>
                   )}
@@ -222,13 +209,6 @@ const Navbar = () => {
               </li>
             ) : (
               <>
-                {installPrompt && (
-                  <li className="nav-item">
-                    <button type="button" onClick={handleInstall} className="btn btn-outline-info btn-sm px-3 rounded-pill fw-medium">
-                      <i className="bi bi-download me-1"></i>Install App
-                    </button>
-                  </li>
-                )}
                 <li className="nav-item d-flex gap-2">
                   <Link to="/customer/login" className="btn btn-outline-primary btn-sm px-3 rounded-pill fw-medium">
                     Login

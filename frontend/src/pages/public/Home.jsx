@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import socket from '../../services/socket';
 import ProductCard from '../../components/customer/ProductCard';
+import SmpLogo from '../../components/common/SmpLogo';
 
 const Home = () => {
   const [products, setProducts] = useState([]);
@@ -123,18 +124,8 @@ const Home = () => {
                   border: '1px solid #334155'
                 }}
               >
-                <div className="d-flex align-items-center gap-2 mb-3">
-                  <div
-                    className="rounded-3 d-flex align-items-center justify-content-center text-white fw-bold"
-                    style={{
-                      width: '42px',
-                      height: '42px',
-                      background: 'linear-gradient(135deg, #2563EB 0%, #7C3AED 100%)',
-                      fontSize: '1.2rem'
-                    }}
-                  >
-                    S
-                  </div>
+                <div className="d-flex align-items-center gap-3 mb-3">
+                  <SmpLogo height={34} />
                   <div>
                     <h5 className="mb-0 text-white brand-font">SMP Experience</h5>
                     <small style={{ color: '#B8C5D6', fontSize: '0.75rem' }}>RETAIL & E-COMMERCE PLATFORM</small>
@@ -266,9 +257,9 @@ const Home = () => {
             <p className="mt-2 small text-muted">Loading SMP collections...</p>
           </div>
         ) : products.length > 0 ? (
-          <div className="row g-4">
+          <div className="smp-product-grid">
             {products.map((prod) => (
-              <div className="col-lg-3 col-md-4 col-sm-6" key={prod._id}>
+              <div className="smp-product-grid-item" key={prod._id}>
                 <ProductCard product={prod} />
               </div>
             ))}

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { downloadPdfReport } from '../../utils/exportReports';
 
 const AdminReports = () => {
   const [activeTab, setActiveTab] = useState('sales'); // 'sales', 'products', 'staff', 'gst', 'inventory'
@@ -68,6 +69,114 @@ const AdminReports = () => {
     } catch (e) {
       addToast('Export failed', 'error');
     }
+  };
+
+  const handleExportPdfForTab = (tab) => {
+    const dateSubtitle = startDate || endDate
+      ? `Range: ${startDate || 'Start'} to ${endDate || 'Present'}`
+      : `Period: ${period}`;
+
+    if (tab === 'sales') {
+      if (!salesData.report?.length) return addToast('No sales data available to export', 'warning');
+      downloadPdfReport({
+        filename: `SMP_Sales_Report_${period}`,
+        title: `Sales Report (${period.toUpperCase()})`,
+        subtitle: dateSubtitle,
+        summaryItems: [
+          { label: 'Total Turnover', value: `INR ${(salesData.summary?.totalRevenue || 0).toFixed(2)}` },
+          { label: 'Total Orders', value: salesData.summary?.totalOrders || 0 },
+          { label: 'Avg Order Value', value: `INR ${(salesData.summary?.averageOrderValue || 0).toFixed(2)}` },
+          { label: 'Total GST', value: `INR ${(salesData.summary?.totalGst || 0).toFixed(2)}` },
+        ],
+        columns: [
+          { header: 'Period', accessor: (r) => r.period },
+          { header: 'Orders', accessor: (r) => r.ordersCount || 0 },
+          { header: 'Gross Turnover', accessor: (r) => `INR ${(r.revenue || 0).toFixed(2)}` },
+          { header: 'Discount', accessor: (r) => `INR ${(r.discount || 0).toFixed(2)}` },
+          { header: 'GST Collected', accessor: (r) => `INR ${(r.gst || 0).toFixed(2)}` },
+        ],
+        rows: salesData.report,
+      });
+    } else if (tab === 'products') {
+      if (!productData.report?.length) return addToast('No product sales data available to export', 'warning');
+      downloadPdfReport({
+        filename: 'SMP_Product_Sales',
+        title: 'Product Performance & Margin Report',
+        subtitle: dateSubtitle,
+        columns: [
+          { header: 'Product', accessor: (p) => p.productName },
+          { header: 'SKU', accessor: (p) => p.sku || '' },
+          { header: 'Units Sold', accessor: (p) => p.unitsSold || 0 },
+          { header: 'Revenue', accessor: (p) => `INR ${(p.revenue || 0).toFixed(2)}` },
+          { header: 'Cost', accessor: (p) => `INR ${(p.cost || 0).toFixed(2)}` },
+          { header: 'Gross Margin', accessor: (p) => `INR ${(p.grossProfit || 0).toFixed(2)}` },
+          { header: 'Margin %', accessor: (p) => `${p.marginPercent || 0}%` },
+        ],
+        rows: productData.report,
+      });
+    } else if (tab === 'staff') {
+      if (!staffData.report?.length) return addToast('No staff report data available to export', 'warning');
+      downloadPdfReport({
+        filename: 'SMP_Staff_Performance',
+        title: 'Staff Billing Throughput Report',
+        subtitle: dateSubtitle,
+        columns: [
+          { header: 'Staff ID', accessor: (s) => s.staffId },
+          { header: 'Name', accessor: (s) => s.fullName },
+          { header: 'Department', accessor: (s) => s.department || '' },
+          { header: 'Bills Issued', accessor: (s) => s.totalBills || 0 },
+          { header: 'Sales Volume', accessor: (s) => `INR ${(s.totalRevenue || 0).toFixed(2)}` },
+          { header: 'Avg Bill', accessor: (s) => `INR ${(s.averageBillValue || 0).toFixed(2)}` },
+          { header: 'Status', accessor: (s) => s.status },
+        ],
+        rows: staffData.report,
+      });
+    } else if (tab === 'gst') {
+      const slabRows = Object.entries(gstData.rateBuckets || {}).map(([rate, vals]) => ({ rate, ...vals }));
+      if (!slabRows.length && !gstData.summary) return addToast('No GST data available to export', 'warning');
+      downloadPdfReport({
+        filename: 'SMP_GST_Report',
+        title: 'GST Tax Liability Report',
+        subtitle: dateSubtitle,
+        summaryItems: [
+          { label: 'Taxable Turnover', value: `INR ${(gstData.summary?.totalTaxableTurnover || 0).toFixed(2)}` },
+          { label: 'CGST', value: `INR ${(gstData.summary?.totalCgst || 0).toFixed(2)}` },
+          { label: 'SGST', value: `INR ${(gstData.summary?.totalSgst || 0).toFixed(2)}` },
+          { label: 'Total Tax', value: `INR ${(gstData.summary?.totalTax || 0).toFixed(2)}` },
+        ],
+        columns: [
+          { header: 'Tax Slab', accessor: (r) => r.rate },
+          { header: 'Taxable Value', accessor: (r) => `INR ${(r.taxable || 0).toFixed(2)}` },
+          { header: 'CGST', accessor: (r) => `INR ${(r.cgst || 0).toFixed(2)}` },
+          { header: 'SGST', accessor: (r) => `INR ${(r.sgst || 0).toFixed(2)}` },
+          { header: 'Total Tax', accessor: (r) => `INR ${(r.totalTax || 0).toFixed(2)}` },
+        ],
+        rows: slabRows,
+      });
+    } else if (tab === 'inventory') {
+      if (!inventoryData.items?.length) return addToast('No inventory valuation data available to export', 'warning');
+      downloadPdfReport({
+        filename: 'SMP_Inventory_Valuation',
+        title: 'Inventory Valuation & Asset Report',
+        subtitle: dateSubtitle,
+        summaryItems: [
+          { label: 'Stock Units', value: inventoryData.summary?.totalStockUnits || 0 },
+          { label: 'Cost Valuation', value: `INR ${(inventoryData.summary?.totalCostValuation || 0).toFixed(2)}` },
+          { label: 'Retail Value', value: `INR ${(inventoryData.summary?.totalRetailValuation || 0).toFixed(2)}` },
+        ],
+        columns: [
+          { header: 'Item', accessor: (it) => it.name },
+          { header: 'SKU', accessor: (it) => it.sku || '' },
+          { header: 'Stock', accessor: (it) => it.stock || 0 },
+          { header: 'Unit Cost', accessor: (it) => `INR ${it.unitCost || 0}` },
+          { header: 'Unit Price', accessor: (it) => `INR ${it.unitPrice || 0}` },
+          { header: 'Cost Valuation', accessor: (it) => `INR ${(it.costValuation || 0).toFixed(2)}` },
+          { header: 'Potential Profit', accessor: (it) => `INR ${(it.potentialProfit || 0).toFixed(2)}` },
+        ],
+        rows: inventoryData.items,
+      });
+    }
+    addToast('PDF report downloaded successfully', 'success');
   };
 
   return (
@@ -158,12 +267,20 @@ const AdminReports = () => {
               ))}
             </div>
 
-            <button
-              onClick={() => handleExportExcel(`SMP_Sales_Report_${period}`, salesData.report)}
-              className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
-            >
-              <i className="bi bi-file-earmark-excel me-1"></i> Export Sales
-            </button>
+            <div className="d-flex flex-wrap gap-2">
+              <button
+                onClick={() => handleExportExcel(`SMP_Sales_Report_${period}`, salesData.report)}
+                className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+              </button>
+              <button
+                onClick={() => handleExportPdfForTab('sales')}
+                className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+              </button>
+            </div>
           </div>
 
           {/* Sales Summary KPIs */}
@@ -246,12 +363,20 @@ const AdminReports = () => {
         <div className="smp-card p-4 bg-white shadow-sm">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="fw-bold brand-font mb-0">Product Sales & Margin Velocity</h5>
-            <button
-              onClick={() => handleExportExcel('SMP_Product_Sales', productData.report)}
-              className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
-            >
-              <i className="bi bi-file-earmark-excel me-1"></i> Export Products
-            </button>
+            <div className="d-flex flex-wrap gap-2">
+              <button
+                onClick={() => handleExportExcel('SMP_Product_Sales', productData.report)}
+                className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+              </button>
+              <button
+                onClick={() => handleExportPdfForTab('products')}
+                className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+              </button>
+            </div>
           </div>
 
           <div className="table-responsive">
@@ -294,12 +419,20 @@ const AdminReports = () => {
         <div className="smp-card p-4 bg-white shadow-sm">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="fw-bold brand-font mb-0">Staff Billing Throughput</h5>
-            <button
-              onClick={() => handleExportExcel('SMP_Staff_Performance', staffData.report)}
-              className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
-            >
-              <i className="bi bi-file-earmark-excel me-1"></i> Export Staff
-            </button>
+            <div className="d-flex flex-wrap gap-2">
+              <button
+                onClick={() => handleExportExcel('SMP_Staff_Performance', staffData.report)}
+                className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+              </button>
+              <button
+                onClick={() => handleExportPdfForTab('staff')}
+                className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+              </button>
+            </div>
           </div>
 
           <div className="table-responsive">
@@ -342,17 +475,25 @@ const AdminReports = () => {
         <div>
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="fw-bold brand-font mb-0">GST Summary (CGST / SGST / IGST)</h5>
-            <button
-              onClick={() => handleExportExcel('SMP_GST_Report', [
-                { 'Metric': 'Total Taxable Turnover', 'Amount': gstData.summary?.totalTaxableTurnover },
-                { 'Metric': 'CGST Amount', 'Amount': gstData.summary?.totalCgst },
-                { 'Metric': 'SGST Amount', 'Amount': gstData.summary?.totalSgst },
-                { 'Metric': 'Total Tax', 'Amount': gstData.summary?.totalTax }
-              ])}
-              className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
-            >
-              <i className="bi bi-file-earmark-excel me-1"></i> Export GST
-            </button>
+            <div className="d-flex flex-wrap gap-2">
+              <button
+                onClick={() => handleExportExcel('SMP_GST_Report', [
+                  { 'Metric': 'Total Taxable Turnover', 'Amount': gstData.summary?.totalTaxableTurnover },
+                  { 'Metric': 'CGST Amount', 'Amount': gstData.summary?.totalCgst },
+                  { 'Metric': 'SGST Amount', 'Amount': gstData.summary?.totalSgst },
+                  { 'Metric': 'Total Tax', 'Amount': gstData.summary?.totalTax }
+                ])}
+                className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+              </button>
+              <button
+                onClick={() => handleExportPdfForTab('gst')}
+                className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+              </button>
+            </div>
           </div>
 
           <div className="row g-3 mb-4">
@@ -417,12 +558,20 @@ const AdminReports = () => {
         <div>
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="fw-bold brand-font mb-0">Inventory Valuation & Asset Report</h5>
-            <button
-              onClick={() => handleExportExcel('SMP_Inventory_Valuation', inventoryData.items)}
-              className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
-            >
-              <i className="bi bi-file-earmark-excel me-1"></i> Export Inventory
-            </button>
+            <div className="d-flex flex-wrap gap-2">
+              <button
+                onClick={() => handleExportExcel('SMP_Inventory_Valuation', inventoryData.items)}
+                className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+              </button>
+              <button
+                onClick={() => handleExportPdfForTab('inventory')}
+                className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+              >
+                <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+              </button>
+            </div>
           </div>
 
           <div className="row g-3 mb-4">

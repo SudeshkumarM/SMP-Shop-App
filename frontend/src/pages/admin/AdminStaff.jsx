@@ -1,14 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 
 const AdminStaff = () => {
+  const { user } = useAuth();
   const [staffList, setStaffList] = useState([]);
+  const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
   const { addToast } = useToast();
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingStaff, setEditingStaff] = useState(null);
+  const [viewingStaff, setViewingStaff] = useState(null);
   const [resetModalStaff, setResetModalStaff] = useState(null);
   const [newPasswordVal, setNewPasswordVal] = useState('');
 
@@ -19,15 +23,26 @@ const AdminStaff = () => {
     department: 'Billing & POS',
     jobRole: 'Cashier / Billing Executive',
     salary: 25000,
+    branchId: '',
     tempPassword: 'StaffPassword123'
   });
 
   const fetchStaff = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/admin/staff');
-      if (res.data.success) {
-        setStaffList(res.data.staff || []);
+      const [stfRes, brRes] = await Promise.all([
+        api.get('/admin/staff'),
+        api.get('/products/branches/list')
+      ]);
+      if (stfRes.data.success) {
+        setStaffList(stfRes.data.staff || []);
+      }
+      if (brRes.data?.success) {
+        const list = brRes.data.branches || [];
+        setBranches(list);
+        if (list.length === 1) {
+          setFormData((prev) => ({ ...prev, branchId: prev.branchId || list[0]._id }));
+        }
       }
     } catch (err) {
       console.error(err);
@@ -37,8 +52,12 @@ const AdminStaff = () => {
   };
 
   useEffect(() => {
-    fetchStaff();
-  }, []);
+    if (user?.role === 'admin' || user?.role === 'owner') {
+      fetchStaff();
+    } else {
+      setLoading(false);
+    }
+  }, [user?.role]);
 
   const handleCreateStaff = async (e) => {
     e.preventDefault();
@@ -66,14 +85,23 @@ const AdminStaff = () => {
   const handleUpdateStaff = async (e) => {
     e.preventDefault();
     try {
-      const res = await api.put(`/admin/staff/${editingStaff._id}`, editingStaff);
+      const res = await api.put(`/admin/staff/${editingStaff._id}`, {
+        fullName: editingStaff.fullName,
+        email: editingStaff.email,
+        phone: editingStaff.phone,
+        department: editingStaff.department,
+        jobRole: editingStaff.jobRole,
+        salary: editingStaff.salary,
+        branchId: editingStaff.branchId?._id || editingStaff.branchId || null,
+        isActive: editingStaff.isActive
+      });
       if (res.data.success) {
         addToast('Staff details updated', 'success');
         setEditingStaff(null);
         fetchStaff();
       }
     } catch (err) {
-      addToast('Update failed', 'error');
+      addToast(err.response?.data?.message || 'Update failed', 'error');
     }
   };
 
@@ -108,11 +136,11 @@ const AdminStaff = () => {
     try {
       const res = await api.delete(`/admin/staff/${id}`);
       if (res.data.success) {
-        addToast('Staff member deleted', 'info');
+        addToast(res.data.message || 'Staff member deleted', 'info');
         fetchStaff();
       }
     } catch (err) {
-      addToast('Failed to delete staff member', 'error');
+      addToast(err.response?.data?.message || 'Failed to delete staff member', 'error');
     }
   };
 
@@ -146,6 +174,7 @@ const AdminStaff = () => {
                 <tr>
                   <th>Staff ID</th>
                   <th>Name & Role</th>
+                  <th>Branch</th>
                   <th>Department</th>
                   <th>Contact</th>
                   <th>Bills Handled</th>
@@ -165,6 +194,11 @@ const AdminStaff = () => {
                     <td>
                       <div className="fw-bold text-dark">{stf.fullName}</div>
                       <small className="text-muted">{stf.jobRole}</small>
+                    </td>
+                    <td>
+                      <span className="badge bg-info bg-opacity-25 text-info border border-info">
+                        {stf.branchId?.name || 'All Branches'}
+                      </span>
                     </td>
                     <td>
                       <span className="badge bg-secondary text-uppercase">
@@ -187,7 +221,17 @@ const AdminStaff = () => {
                     <td className="text-end">
                       <div className="btn-group btn-group-sm">
                         <button
-                          onClick={() => setEditingStaff(stf)}
+                          onClick={() => setViewingStaff(stf)}
+                          className="btn btn-outline-info"
+                          title="View Staff Details"
+                        >
+                          <i className="bi bi-eye"></i>
+                        </button>
+                        <button
+                          onClick={() => setEditingStaff({
+                            ...stf,
+                            branchId: stf.branchId?._id || stf.branchId || ''
+                          })}
                           className="btn btn-outline-secondary"
                           title="Edit Staff"
                         >
@@ -295,6 +339,21 @@ const AdminStaff = () => {
                       />
                     </div>
                   </div>
+                  <div className="mb-3">
+                    <label className="form-label small fw-semibold">Assigned Branch</label>
+                    <select
+                      className="form-select"
+                      value={formData.branchId}
+                      onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
+                    >
+                      <option value="">All / Shop Default</option>
+                      {branches.map((b) => (
+                        <option key={b._id} value={b._id}>
+                          {b.name} {b.branchCode ? `(${b.branchCode})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="row g-2">
                     <div className="col-6">
                       <label className="form-label small fw-semibold">Monthly Salary (₹)</label>
@@ -396,6 +455,33 @@ const AdminStaff = () => {
                       />
                     </div>
                   </div>
+                  <div className="row g-2 mb-3">
+                    <div className="col-6">
+                      <label className="form-label small fw-semibold">Email</label>
+                      <input
+                        type="email"
+                        required
+                        className="form-control"
+                        value={editingStaff.email || ''}
+                        onChange={(e) => setEditingStaff({ ...editingStaff, email: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-6">
+                      <label className="form-label small fw-semibold">Assigned Branch</label>
+                      <select
+                        className="form-select"
+                        value={editingStaff.branchId || ''}
+                        onChange={(e) => setEditingStaff({ ...editingStaff, branchId: e.target.value })}
+                      >
+                        <option value="">All / Shop Default</option>
+                        {branches.map((b) => (
+                          <option key={b._id} value={b._id}>
+                            {b.name} {b.branchCode ? `(${b.branchCode})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                   <div className="form-check">
                     <input
                       type="checkbox"
@@ -454,6 +540,35 @@ const AdminStaff = () => {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* View Staff Modal */}
+      {viewingStaff && (
+        <div className="modal show d-block bg-dark bg-opacity-75 fade-in" tabIndex="-1">
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content rounded-4 border-0 shadow">
+              <div className="modal-header border-bottom">
+                <h5 className="modal-title fw-bold">Staff Account ({viewingStaff.staffId})</h5>
+                <button type="button" className="btn-close" onClick={() => setViewingStaff(null)}></button>
+              </div>
+              <div className="modal-body small">
+                <div className="mb-2"><strong>Name:</strong> {viewingStaff.fullName}</div>
+                <div className="mb-2"><strong>Email:</strong> {viewingStaff.email}</div>
+                <div className="mb-2"><strong>Phone:</strong> {viewingStaff.phone}</div>
+                <div className="mb-2"><strong>Department:</strong> {viewingStaff.department}</div>
+                <div className="mb-2"><strong>Role:</strong> {viewingStaff.jobRole}</div>
+                <div className="mb-2"><strong>Branch:</strong> {viewingStaff.branchId?.name || 'All / Shop Default'}</div>
+                <div className="mb-2"><strong>Status:</strong> {viewingStaff.isActive ? 'Active' : 'Deactivated'}</div>
+                <div className="mb-0"><strong>Bills Handled:</strong> {viewingStaff.totalBillsHandled || 0} (₹{(viewingStaff.totalRevenueGenerated || 0).toFixed(2)})</div>
+              </div>
+              <div className="modal-footer border-top">
+                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setViewingStaff(null)}>
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>

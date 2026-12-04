@@ -12,10 +12,12 @@ const AdminOrders = () => {
   const [editingOrder, setEditingOrder] = useState(null);
   const { addToast } = useToast();
 
-  const fetchOrders = async () => {
+  const fetchOrders = async (currentStatus = statusFilter) => {
     setLoading(true);
     try {
-      const res = await api.get('/orders');
+      const res = await api.get('/orders', {
+        params: currentStatus === 'CANCELLED' ? { status: 'CANCELLED', includeCancelled: 'true' } : {}
+      });
       if (res.data.success) {
         setOrders(res.data.orders || []);
       }
@@ -27,8 +29,8 @@ const AdminOrders = () => {
   };
 
   useEffect(() => {
-    fetchOrders();
-  }, []);
+    fetchOrders(statusFilter);
+  }, [statusFilter]);
 
   const handleUpdateStatus = async (orderId, newStatus) => {
     try {
@@ -39,6 +41,20 @@ const AdminOrders = () => {
       }
     } catch (err) {
       addToast('Status update failed', 'error');
+    }
+  };
+
+  const handleDeleteCancelledOrder = async (order) => {
+    if (order.orderStatus !== 'CANCELLED') return;
+    if (!window.confirm(`Permanently remove cancelled order ${order.orderNumber}?`)) return;
+    try {
+      const res = await api.delete(`/orders/${order._id}`);
+      if (res.data?.success) {
+        addToast(res.data.message || 'Cancelled order deleted', 'success');
+        fetchOrders();
+      }
+    } catch (err) {
+      addToast(err.response?.data?.message || 'Failed to delete cancelled order', 'error');
     }
   };
 
@@ -66,6 +82,7 @@ const AdminOrders = () => {
   };
 
   const filteredOrders = orders.filter((o) => {
+    if (!statusFilter && o.orderStatus === 'CANCELLED') return false;
     if (statusFilter && o.orderStatus !== statusFilter) return false;
     if (typeFilter && o.orderType !== typeFilter) return false;
     return true;
@@ -171,12 +188,23 @@ const AdminOrders = () => {
                       </select>
                     </td>
                     <td className="text-end">
-                      <button
-                        onClick={() => handleViewInvoice(o)}
-                        className="btn btn-outline-secondary btn-sm py-0 px-2 rounded-pill"
-                      >
-                        <i className="bi bi-receipt me-1"></i> Invoice
-                      </button>
+                      <div className="btn-group btn-group-sm">
+                        <button
+                          onClick={() => handleViewInvoice(o)}
+                          className="btn btn-outline-secondary py-0 px-2 rounded-pill"
+                        >
+                          <i className="bi bi-receipt me-1"></i> Invoice
+                        </button>
+                        {o.orderStatus === 'CANCELLED' && (
+                          <button
+                            onClick={() => handleDeleteCancelledOrder(o)}
+                            className="btn btn-outline-danger py-0 px-2 rounded-pill ms-1"
+                            title="Remove Cancelled Order"
+                          >
+                            <i className="bi bi-trash3"></i>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

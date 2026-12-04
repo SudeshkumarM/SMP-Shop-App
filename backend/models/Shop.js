@@ -52,11 +52,19 @@ const shopSchema = new mongoose.Schema({
     trim: true
   },
   address: {
-    street: { type: String, default: '' },
-    city: { type: String, default: '' },
-    state: { type: String, default: '' },
-    pincode: { type: String, default: '' },
-    country: { type: String, default: 'India' }
+    fullAddress: { type: String, default: '', trim: true },
+    street: { type: String, default: '', trim: true },
+    area: { type: String, default: '', trim: true },
+    city: { type: String, default: '', trim: true },
+    district: { type: String, default: '', trim: true },
+    state: { type: String, default: '', trim: true },
+    pincode: { type: String, default: '', trim: true },
+    country: { type: String, default: 'India', trim: true }
+  },
+  primaryBranchId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Branch',
+    default: null
   },
   isActive: {
     type: Boolean,

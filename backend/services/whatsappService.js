@@ -373,6 +373,269 @@ class WhatsAppService {
       };
     }
   }
+
+  /**
+   * Build exact promotional coupon message for Staff POS billing
+   */
+  static buildPosBillCouponMessage({ customerName, coupon, shopName }) {
+    const formattedExpiry = coupon.expiryDate
+      ? new Date(coupon.expiryDate).toLocaleDateString('en-IN')
+      : 'Limited Period';
+    const minNote = coupon.minPurchaseAmount > 0
+      ? ` on orders above Rs.${coupon.minPurchaseAmount}`
+      : '';
+    return (
+      `Hello${customerName ? ` ${customerName}` : ''}! Thank you for shopping with ${shopName || 'SMP'}. ` +
+      `We have a special offer for you: ${coupon.title}. ` +
+      `Use coupon code ${coupon.code} to enjoy ${coupon.discountPercent}% OFF${minNote}. ` +
+      `Valid until ${formattedExpiry}. Thank you!`
+    );
+  }
+
+  /**
+   * Optional Staff POS Bill Coupon Sharing (Never simulates 'Sent' when providers are unconfigured)
+   */
+  static async sharePosBillCoupon({
+    phone,
+    customerName = 'Customer',
+    customer = null,
+    coupon,
+    shop,
+    invoiceNumber,
+    sentBy = null
+  }) {
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      return {
+        enabled: true,
+        status: 'Failed',
+        channel: 'NONE',
+        couponCode: coupon.code,
+        couponTitle: coupon.title,
+        reason: 'Valid 10-digit customer mobile number is required to share offers.',
+        sharedAt: new Date()
+      };
+    }
+
+    const message = this.buildPosBillCouponMessage({
+      customerName,
+      coupon,
+      shopName: shop?.name || 'SMP'
+    });
+    const manualWhatsAppUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
+
+    // Prevent duplicate promotional messages for the same completed bill
+    const existingLog = await WhatsAppLog.findOne({
+      templateName: 'pos_bill_coupon_share',
+      'providerResponse.invoiceNumber': invoiceNumber,
+      status: { $in: ['SENT', 'SMS_SENT'] }
+    }).lean();
+
+    if (existingLog) {
+      return {
+        enabled: true,
+        status: 'Sent',
+        channel: existingLog.channel || 'WHATSAPP',
+        couponCode: coupon.code,
+        couponTitle: coupon.title,
+        message,
+        reason: 'Promotional offer was already shared for this bill.',
+        sharedAt: existingLog.sentAt || new Date(),
+        duplicatePrevented: true
+      };
+    }
+
+    // Respect customer communication preferences & opt-out requests
+    if (!customer || customer.consentPromotionalWhatsApp !== true) {
+      await WhatsAppLog.create({
+        recipientPhone: `91${cleanPhone}`,
+        recipientName: customerName,
+        customerId: customer?._id || null,
+        messageType: 'COUPON',
+        channel: 'WHATSAPP',
+        templateName: 'pos_bill_coupon_share',
+        content: message,
+        status: 'OPTED_OUT',
+        providerResponse: { invoiceNumber, couponCode: coupon.code },
+        errorMessage: customer
+          ? 'Customer has opted out or not consented to promotional messages.'
+          : 'Walk-in customer has not opted in to automated promotional messages.',
+        sentBy,
+        sentAt: new Date()
+      });
+
+      return {
+        enabled: true,
+        status: 'Not Shared',
+        channel: 'NONE',
+        couponCode: coupon.code,
+        couponTitle: coupon.title,
+        message,
+        manualWhatsAppUrl,
+        reason: customer
+          ? 'Customer has not consented to promotional messages (Opt-out respected).'
+          : 'Customer has not opted in to automated promotional messages. Use Manual Share if requested at counter.',
+        sharedAt: new Date()
+      };
+    }
+
+    // Channel 1: Live WhatsApp Cloud API
+    const waSettings = shop?._id ? await this.getShopWhatsAppSettings(shop._id) : null;
+    const isLiveWhatsAppConfigured = Boolean(
+      waSettings && waSettings.enabled && waSettings.apiKey && waSettings.phoneNumberId
+    );
+
+    if (isLiveWhatsAppConfigured) {
+      try {
+        const url = `${waSettings.apiUrl || 'https://graph.facebook.com/v18.0'}/${waSettings.phoneNumberId}/messages`;
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${waSettings.apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: `91${cleanPhone}`,
+            type: 'text',
+            text: { body: message }
+          }),
+          signal: AbortSignal.timeout(8000)
+        });
+        const resData = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(resData?.error?.message || `WhatsApp API HTTP ${response.status}`);
+        }
+
+        await WhatsAppLog.create({
+          recipientPhone: `91${cleanPhone}`,
+          recipientName: customerName,
+          customerId: customer._id,
+          messageType: 'COUPON',
+          channel: 'WHATSAPP',
+          templateName: 'pos_bill_coupon_share',
+          content: message,
+          status: 'SENT',
+          providerResponse: { ...resData, invoiceNumber, couponCode: coupon.code },
+          sentBy,
+          sentAt: new Date()
+        });
+
+        return {
+          enabled: true,
+          status: 'Sent',
+          channel: 'WHATSAPP',
+          couponCode: coupon.code,
+          couponTitle: coupon.title,
+          message,
+          reason: 'Delivered via WhatsApp Business Cloud API.',
+          sharedAt: new Date()
+        };
+      } catch (waError) {
+        await WhatsAppLog.create({
+          recipientPhone: `91${cleanPhone}`,
+          recipientName: customerName,
+          customerId: customer._id,
+          messageType: 'COUPON',
+          channel: 'WHATSAPP',
+          templateName: 'pos_bill_coupon_share',
+          content: message,
+          status: 'FAILED',
+          providerResponse: { invoiceNumber, couponCode: coupon.code },
+          errorMessage: waError.message,
+          sentBy,
+          sentAt: new Date()
+        });
+
+        // Fall through to live SMS if configured, otherwise report Failed
+        const isLiveSmsConfigured = Boolean(process.env.SMS_API_URL && process.env.SMS_API_KEY);
+        if (!isLiveSmsConfigured) {
+          return {
+            enabled: true,
+            status: 'Failed',
+            channel: 'WHATSAPP',
+            couponCode: coupon.code,
+            couponTitle: coupon.title,
+            message,
+            manualWhatsAppUrl,
+            reason: `WhatsApp delivery failed (${waError.message}). You can share manually below.`,
+            sharedAt: new Date()
+          };
+        }
+      }
+    }
+
+    // Channel 2: Live SMS Gateway (only if configured)
+    const isLiveSmsConfigured = Boolean(process.env.SMS_API_URL && process.env.SMS_API_KEY);
+    if (isLiveSmsConfigured) {
+      const smsRes = await SmsService.sendBillSms({
+        phone: cleanPhone,
+        customerName,
+        invoiceNumber,
+        amount: 0,
+        customMessage: message
+      });
+
+      const delivered = Boolean(smsRes?.success && smsRes?.provider === 'LIVE_GATEWAY');
+      await WhatsAppLog.create({
+        recipientPhone: `91${cleanPhone}`,
+        recipientName: customerName,
+        customerId: customer._id,
+        messageType: 'COUPON',
+        channel: 'SMS',
+        templateName: 'pos_bill_coupon_share',
+        content: message,
+        status: delivered ? 'SMS_SENT' : 'FAILED',
+        providerResponse: { ...(smsRes?.response || {}), invoiceNumber, couponCode: coupon.code },
+        errorMessage: delivered ? null : (smsRes?.error || 'SMS gateway did not confirm delivery.'),
+        sentBy,
+        sentAt: new Date()
+      });
+
+      return {
+        enabled: true,
+        status: delivered ? 'Sent' : 'Failed',
+        channel: 'SMS',
+        couponCode: coupon.code,
+        couponTitle: coupon.title,
+        message,
+        manualWhatsAppUrl,
+        reason: delivered
+          ? 'Delivered via configured SMS gateway.'
+          : (smsRes?.error || 'SMS delivery failed.'),
+        sharedAt: new Date()
+      };
+    }
+
+    // Neither live WhatsApp nor live SMS provider is configured -> NEVER report "Sent"
+    await WhatsAppLog.create({
+      recipientPhone: `91${cleanPhone}`,
+      recipientName: customerName,
+      customerId: customer._id,
+      messageType: 'COUPON',
+      channel: 'WHATSAPP',
+      templateName: 'pos_bill_coupon_share',
+      content: message,
+      status: 'SKIPPED',
+      providerResponse: { invoiceNumber, couponCode: coupon.code, reason: 'PROVIDER_NOT_CONFIGURED' },
+      errorMessage: 'No live WhatsApp or SMS provider is configured. Manual sharing required.',
+      sentBy,
+      sentAt: new Date()
+    });
+
+    return {
+      enabled: true,
+      status: 'Pending',
+      channel: 'MANUAL',
+      configured: false,
+      couponCode: coupon.code,
+      couponTitle: coupon.title,
+      message,
+      manualWhatsAppUrl,
+      reason: 'WhatsApp/SMS provider is not configured. Use Manual Share or configure provider settings.',
+      sharedAt: new Date()
+    };
+  }
 }
 
 module.exports = WhatsAppService;

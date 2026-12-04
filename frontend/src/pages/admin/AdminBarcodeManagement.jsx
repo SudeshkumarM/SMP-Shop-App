@@ -89,11 +89,16 @@ const AdminBarcodeManagement = ({ role = 'admin' }) => {
     e.preventDefault();
     if (!editProduct) return;
 
+    const targetId = editProduct.productId || editProduct._id;
     setSubmitting(true);
     try {
-      const res = await api.put(`/products/${editProduct._id}/barcode`, editForm);
+      const res = await api.post('/products/barcodes/assign', {
+        productId: targetId,
+        barcode: editForm.barcode.trim(),
+        barcodeFormat: editForm.barcodeFormat || 'CODE128'
+      });
       if (res.data?.success) {
-        addToast(`Barcode updated for ${editProduct.name}`, 'success');
+        addToast(`Barcode updated for ${editProduct.name || editProduct.productName}`, 'success');
         setEditProduct(null);
         fetchProducts();
       }
@@ -105,15 +110,18 @@ const AdminBarcodeManagement = ({ role = 'admin' }) => {
   };
 
   const handleRegenerate = async (p) => {
-    if (!window.confirm(`Generate a brand new unique barcode for ${p.name}?`)) return;
+    const targetName = p.name || p.productName;
+    const targetId = p.productId || p._id;
+    if (!window.confirm(`Generate a brand new unique barcode for ${targetName}?`)) return;
 
     try {
-      const res = await api.put(`/products/${p._id}/barcode`, {
+      const res = await api.post('/products/barcodes/assign', {
+        productId: targetId,
         regenerate: true,
         barcodeFormat: p.barcodeFormat || 'CODE128'
       });
       if (res.data?.success) {
-        addToast(`New barcode generated: ${res.data.barcode}`, 'success');
+        addToast(`New barcode generated: ${res.data.barcode || res.data.product?.barcode}`, 'success');
         fetchProducts();
       }
     } catch (err) {
@@ -122,12 +130,14 @@ const AdminBarcodeManagement = ({ role = 'admin' }) => {
   };
 
   const handleDeleteBarcode = async (p) => {
-    if (!window.confirm(`Are you sure you want to remove the barcode from ${p.name}?`)) return;
+    const targetName = p.name || p.productName;
+    const targetId = p.productId || p._id;
+    if (!window.confirm(`Are you sure you want to reset/clear the barcode on ${targetName}?`)) return;
 
     try {
-      const res = await api.delete(`/products/${p._id}/barcode`);
+      const res = await api.delete(`/products/barcodes/${targetId}`);
       if (res.data?.success) {
-        addToast(`Barcode removed from ${p.name}`, 'success');
+        addToast(`Barcode cleared and reset for ${targetName}`, 'success');
         fetchProducts();
       }
     } catch (err) {
@@ -271,11 +281,12 @@ const AdminBarcodeManagement = ({ role = 'admin' }) => {
                 </tr>
               ) : (
                 products.map((p, idx) => {
-                  const catName = typeof p.category === 'object' ? p.category?.name : (p.category || 'Apparel');
+                  const catName = p.categoryName || (typeof p.category === 'object' ? p.category?.name : (p.category || 'Apparel'));
+                  const prodName = p.name || p.productName;
                   const stockQty = p.availableQuantity ?? p.stock ?? 0;
 
                   return (
-                    <tr key={p._id}>
+                    <tr key={p._id || p.productId}>
                       <td className="text-muted small">{idx + 1}</td>
                       <td>
                         <span className="badge bg-secondary font-monospace text-info border border-secondary">
@@ -283,7 +294,7 @@ const AdminBarcodeManagement = ({ role = 'admin' }) => {
                         </span>
                       </td>
                       <td>
-                        <span className="fw-bold text-white d-block">{p.name}</span>
+                        <span className="fw-bold text-white d-block">{prodName}</span>
                         <small className="text-muted font-monospace">{p.barcode || 'NO BARCODE'}</small>
                       </td>
                       <td>

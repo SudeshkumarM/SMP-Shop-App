@@ -44,14 +44,14 @@ const getScannerSettings = async (req, res) => {
 
     let settings = await ScannerSettings.findOne({ shopId });
     if (!settings) {
-      settings = await ScannerSettings.create({
+      settings = {
         shopId,
         scannerType: 'USB_BARCODE',
         barcodeFormat: 'CODE128',
         qrConfig: { prefix: 'smp:', payloadType: 'PRODUCT_OR_INVOICE', errorCorrection: 'M' },
         scannerActivated: true,
         defaultScanner: 'USB_BARCODE'
-      });
+      };
     }
 
     res.status(200).json({ success: true, settings });

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import InvoicePrintModal from '../../components/pos/InvoicePrintModal';
+import { downloadExcelReport, downloadPdfReport } from '../../utils/exportReports';
 
 const StaffBillingHistory = () => {
   const [invoices, setInvoices] = useState([]);
@@ -38,6 +39,46 @@ const StaffBillingHistory = () => {
     fetchInvoices();
   };
 
+  const handleExportExcel = () => {
+    downloadExcelReport({
+      filename: 'smp-pos-billing-history',
+      sheetName: 'Billing History',
+      columns: [
+        { header: 'Invoice Number', accessor: (inv) => inv.invoiceNumber },
+        { header: 'Date & Time', accessor: (inv) => new Date(inv.createdAt).toLocaleString('en-IN') },
+        { header: 'Customer Name', accessor: (inv) => inv.customerInfo?.name || 'Walk-in' },
+        { header: 'Phone', accessor: (inv) => inv.customerInfo?.phone || 'N/A' },
+        { header: 'Items Count', accessor: (inv) => inv.items?.length || 1 },
+        { header: 'Grand Total (INR)', accessor: (inv) => Number(inv.grandTotal || 0).toFixed(2) },
+        { header: 'Payment Method', accessor: (inv) => inv.paymentMethod },
+      ],
+      rows: invoices,
+    });
+  };
+
+  const handleExportPdf = () => {
+    const totalBilled = invoices.reduce((acc, inv) => acc + (Number(inv.grandTotal) || 0), 0);
+    downloadPdfReport({
+      filename: 'smp-pos-billing-history',
+      title: 'POS Billing History Report',
+      subtitle: startDate || endDate ? `Date Range: ${startDate || 'Start'} to ${endDate || 'Present'}` : 'All POS Invoices',
+      summaryItems: [
+        { label: 'Total Invoices', value: invoices.length },
+        { label: 'Total Billed Amount', value: `INR ${totalBilled.toFixed(2)}` },
+      ],
+      columns: [
+        { header: 'Invoice #', accessor: (inv) => inv.invoiceNumber },
+        { header: 'Date', accessor: (inv) => new Date(inv.createdAt).toLocaleDateString('en-IN') },
+        { header: 'Customer', accessor: (inv) => inv.customerInfo?.name || 'Walk-in' },
+        { header: 'Phone', accessor: (inv) => inv.customerInfo?.phone || 'N/A' },
+        { header: 'Items', accessor: (inv) => inv.items?.length || 1 },
+        { header: 'Total', accessor: (inv) => `INR ${Number(inv.grandTotal || 0).toFixed(2)}` },
+        { header: 'Payment', accessor: (inv) => inv.paymentMethod },
+      ],
+      rows: invoices,
+    });
+  };
+
   return (
     <div className="fade-in">
       <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
@@ -46,11 +87,28 @@ const StaffBillingHistory = () => {
           <small className="text-muted">Search, view, and re-print customer tax invoices</small>
         </div>
 
-        {/* Date Filter */}
-        <div className="d-flex align-items-center gap-2">
+        {/* Date Filter & Exports */}
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={loading || invoices.length === 0}
+            className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={loading || invoices.length === 0}
+            className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+          </button>
           <input
             type="date"
             className="form-control form-control-sm"
+            style={{ width: 'auto' }}
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
@@ -58,6 +116,7 @@ const StaffBillingHistory = () => {
           <input
             type="date"
             className="form-control form-control-sm"
+            style={{ width: 'auto' }}
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
           />

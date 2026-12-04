@@ -1,25 +1,47 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import Navbar from '../components/common/Navbar';
 import Footer from '../components/common/Footer';
 import Sidebar from '../components/common/Sidebar';
 import { useCart } from '../context/CartContext';
 
-const CustomerLayout = () => {
+const CustomerLayout = ({ children, fluid = false }) => {
   const { itemCount } = useCart();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
     <div className="d-flex flex-column min-vh-100" style={{ backgroundColor: 'var(--smp-bg-primary)' }}>
       <Navbar />
-      <div className="container py-4 flex-grow-1 customer-layout-content">
+      {mobileOpen && (
+        <button
+          type="button"
+          className="portal-sidebar-backdrop"
+          onClick={() => setMobileOpen(false)}
+          aria-label="Close customer menu"
+        />
+      )}
+      <div
+        className={`${fluid ? 'container-fluid px-3 px-lg-4 mx-auto' : 'container'} py-4 flex-grow-1 customer-layout-content`}
+        style={fluid ? { maxWidth: '1480px' } : undefined}
+      >
+        <div className="d-lg-none mb-3">
+          <button
+            type="button"
+            className="btn btn-outline-primary btn-sm rounded-pill px-3 d-inline-flex align-items-center gap-2 fw-semibold"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open Customer Menu"
+            aria-expanded={mobileOpen}
+          >
+            <i className="bi bi-layout-sidebar-inset"></i>
+            <span>Customer Menu</span>
+          </button>
+        </div>
         <div className="row g-4">
-          <div className="col-lg-3 d-none d-lg-block">
-            <div className="sticky-top" style={{ top: '80px', zIndex: 10 }}>
-              <Sidebar module="customer" />
-            </div>
+          <div className="col-lg-3 customer-sidebar-col">
+            <Sidebar module="customer" mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
           </div>
-          <div className="col-lg-9 col-12">
-            <Outlet />
+          <div className="col-lg-9 col-12 customer-sidebar-main">
+            {children || <Outlet />}
           </div>
         </div>
       </div>

@@ -5,6 +5,7 @@ const Invoice = require('../models/Invoice');
 const Customer = require('../models/Customer');
 const Staff = require('../models/Staff');
 const Shop = require('../models/Shop');
+const Coupon = require('../models/Coupon');
 const QRCode = require('../models/QRCode');
 const Branch = require('../models/Branch');
 const WhatsAppService = require('../services/whatsappService');
@@ -171,7 +172,7 @@ const lookupProductPOS = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Enter a valid product barcode or SKU.' });
     }
 
-    const { shop, staff } = await resolveBillingContext(req.user);
+    const { shop, staff, branch } = await resolveBillingContext(req.user);
     if (!shop) {
       return res.status(404).json({ success: false, message: 'No active shop is assigned to this account.' });
     }
@@ -179,15 +180,64 @@ const lookupProductPOS = async (req, res) => {
       return res.status(403).json({ success: false, message: 'The active staff profile could not be found.' });
     }
 
-    const product = await Product.findOne({
+    const strippedCode = code.replace(/^smp:product:/i, '').trim();
+    const posFilter = {
       shopId: shop._id,
       isActive: true,
       $or: [
         { barcode: { $regex: `^${escapeRegex(code)}$`, $options: 'i' } },
-        { sku: code.toUpperCase() },
-        { qrCodeData: code }
+        { sku: strippedCode.toUpperCase() },
+        { qrCodeData: code },
+        ...(mongoose.Types.ObjectId.isValid(strippedCode) ? [{ _id: strippedCode }] : [])
       ]
-    }).select('name sku barcode sellingPrice gstPercent availableQuantity sizes colours images').lean();
+    };
+    if (branch?._id) {
+      posFilter.$and = [{
+        $or: [
+          { branchId: branch._id },
+          { branchId: null },
+          { branchId: { $exists: false } }
+        ]
+      }];
+    }
+
+    let product = await Product.findOne(posFilter)
+      .select('name sku barcode sellingPrice gstPercent availableQuantity sizes colours images branchId')
+      .lean();
+
+    if (!product) {
+      // Check managed QRCode collection (PRODUCT QR codes created in QR Code Management)
+      const qrRecord = await QRCode.findOne({
+        shopId: shop._id,
+        qrType: 'PRODUCT',
+        status: 'ACTIVE',
+        qrData: code
+      }).lean();
+      if (qrRecord) {
+        const target = String(qrRecord.targetId || qrRecord.targetName || '').trim();
+        const qrProductFilter = {
+          shopId: shop._id,
+          isActive: true,
+          $or: [
+            { sku: target.toUpperCase() },
+            { barcode: target },
+            ...(mongoose.Types.ObjectId.isValid(target) ? [{ _id: target }] : [])
+          ]
+        };
+        if (branch?._id) {
+          qrProductFilter.$and = [{
+            $or: [
+              { branchId: branch._id },
+              { branchId: null },
+              { branchId: { $exists: false } }
+            ]
+          }];
+        }
+        product = await Product.findOne(qrProductFilter)
+          .select('name sku barcode sellingPrice gstPercent availableQuantity sizes colours images branchId')
+          .lean();
+      }
+    }
 
     if (!product) {
       return res.status(404).json({ success: false, message: 'Product not found.' });
@@ -208,12 +258,21 @@ const lookupProductPOS = async (req, res) => {
 const searchProductPOS = async (req, res) => {
   try {
     const { query } = req.query;
-    const { shop } = await resolveBillingContext(req.user);
+    const { shop, branch } = await resolveBillingContext(req.user);
     if (!shop) {
       return res.status(404).json({ success: false, message: 'No active shop is assigned to this account.' });
     }
 
     const filter = { shopId: shop._id, isActive: true };
+    if (branch?._id) {
+      filter.$and = [{
+        $or: [
+          { branchId: branch._id },
+          { branchId: null },
+          { branchId: { $exists: false } }
+        ]
+      }];
+    }
     if (query && String(query).trim()) {
       const cleanQuery = String(query).trim();
       const escapedQuery = escapeRegex(cleanQuery);
@@ -312,6 +371,7 @@ const createBillingTransaction = async (req, res) => {
     let staff;
     let paymentQr;
     let billItems;
+    const shareAvailableOffers = req.body?.shareAvailableOffers === true;
     const cleanRequestId = requestKey;
 
     await session.withTransaction(async () => {
@@ -415,7 +475,14 @@ const createBillingTransaction = async (req, res) => {
       }
 
       const branchId = context.branch?._id || null;
-      customer = await Customer.findOne({ phone: normalizedPhone }).session(session);
+      const cleanCustomerPhone = normalizedPhone.replace(/\D/g, '').slice(-10);
+      customer = await Customer.findOne({
+        $or: [
+          { phone: normalizedPhone },
+          { phone: cleanCustomerPhone },
+          { phone: `+91${cleanCustomerPhone}` }
+        ]
+      }).session(session);
       const customerInfo = {
         name: customerName.trim(),
         phone: normalizedPhone,
@@ -625,6 +692,72 @@ const createBillingTransaction = async (req, res) => {
       emitRealtimeUpdate(req.app, 'bill:created', { invoice });
     }
 
+    // Optional Staff Billing Promotional Offer / Coupon Sharing
+    let promoShareResult = invoice.promoShare || { enabled: false, status: 'Not Shared' };
+    if (billItems && shareAvailableOffers) {
+      if (invoice.promoShare?.status === 'Sent') {
+        promoShareResult = invoice.promoShare;
+      } else {
+        try {
+          const now = new Date();
+          const activeCoupon = await Coupon.findOne({
+            isActive: true,
+            startDate: { $lte: now },
+            expiryDate: { $gte: now },
+            $or: [{ shopId: invoice.shopId }, { shopId: null }]
+          })
+            .sort({ discountPercent: -1, createdAt: -1 })
+            .lean();
+
+          if (!activeCoupon) {
+            promoShareResult = {
+              enabled: true,
+              status: 'Not Shared',
+              channel: 'NONE',
+              couponCode: '',
+              couponTitle: '',
+              message: '',
+              reason: 'No active coupon or offer is currently available to share.',
+              sharedAt: new Date()
+            };
+          } else {
+            const billingShop = shop || (await Shop.findById(invoice.shopId).lean());
+            const billingCustomer = customer || (invoice.customerId ? await Customer.findById(invoice.customerId).lean() : null);
+            promoShareResult = await WhatsAppService.sharePosBillCoupon({
+              phone: normalizedPhone,
+              customerName: customerName.trim(),
+              customer: billingCustomer,
+              coupon: activeCoupon,
+              shop: billingShop,
+              invoiceNumber: invoice.invoiceNumber,
+              sentBy: req.user._id
+            });
+          }
+
+          invoice.promoShare = {
+            enabled: true,
+            status: promoShareResult.status || 'Not Shared',
+            channel: promoShareResult.channel || '',
+            couponCode: promoShareResult.couponCode || '',
+            couponTitle: promoShareResult.couponTitle || '',
+            message: promoShareResult.message || '',
+            reason: promoShareResult.reason || '',
+            sharedAt: promoShareResult.sharedAt || new Date()
+          };
+          await invoice.save();
+        } catch (promoError) {
+          console.error('[BillingController] Promotional share failed:', promoError.message);
+          promoShareResult = {
+            enabled: true,
+            status: 'Failed',
+            channel: 'NONE',
+            reason: promoError.message || 'Promotional share could not be completed.',
+            sharedAt: new Date()
+          };
+        }
+      }
+    }
+
     res.status(billItems ? 201 : 200).json({
       success: true,
       message: billItems ? 'Billing completed and invoice generated successfully.' : 'This billing request was already completed.',
@@ -633,6 +766,7 @@ const createBillingTransaction = async (req, res) => {
       deliveryStatus: notificationResult?.deliveryStatus || invoice.deliveryStatus || 'Skipped',
       notificationChannel: notificationResult?.channel || 'None',
       notificationStatusPersistenceFailed: notificationResult?.statusPersistenceFailed || false,
+      promoShare: promoShareResult,
       duplicate: !billItems
     });
   } catch (error) {
@@ -1111,17 +1245,17 @@ const updateBill = async (req, res) => {
 
       decrementedProducts.push({ productId: updatedProduct._id, quantity: lineQty });
 
-      const unitPrice = Number(line.unitPrice || updatedProduct.sellingPrice);
+      const unitPrice = roundCurrency(line.unitPrice !== undefined ? Number(line.unitPrice) : Number(updatedProduct.sellingPrice));
       const lineGstPercent = Number(line.gstPercent !== undefined ? line.gstPercent : (updatedProduct.gstPercent || 5));
-      const lineDiscount = Number(line.discountAmount || 0);
+      const lineDiscount = roundCurrency(Number(line.discountAmount || 0));
 
-      const lineBase = (unitPrice * lineQty) - lineDiscount;
-      const lineGst = (lineBase * lineGstPercent) / 100;
-      const lineTotal = lineBase + lineGst;
+      const lineBase = Math.max(0, roundCurrency(unitPrice * lineQty - lineDiscount));
+      const lineGst = roundCurrency((lineBase * lineGstPercent) / 100);
+      const lineTotal = roundCurrency(lineBase + lineGst);
 
-      subtotal += lineBase;
-      totalItemsGst += lineGst;
-      totalCost += (updatedProduct.costPrice || 0) * lineQty;
+      subtotal = roundCurrency(subtotal + lineBase);
+      totalItemsGst = roundCurrency(totalItemsGst + lineGst);
+      totalCost = roundCurrency(totalCost + (updatedProduct.costPrice || 0) * lineQty);
 
       newBillItems.push({
         productId: updatedProduct._id,
@@ -1135,22 +1269,23 @@ const updateBill = async (req, res) => {
         unitPrice,
         discountAmount: lineDiscount,
         gstPercent: lineGstPercent,
-        gstAmount: Math.round(lineGst * 100) / 100,
-        totalAmount: Math.round(lineTotal * 100) / 100
+        gstAmount: lineGst,
+        totalAmount: lineTotal
       });
     }
 
     let overallDiscount = 0;
     if (discountType === 'percent' && discountValue > 0) {
-      overallDiscount = (subtotal * discountValue) / 100;
+      overallDiscount = roundCurrency((subtotal * Math.min(Number(discountValue), 100)) / 100);
     } else if (discountType === 'flat' && discountValue > 0) {
-      overallDiscount = Number(discountValue);
+      overallDiscount = roundCurrency(Math.min(Number(discountValue), subtotal));
     }
 
-    const netSubtotal = Math.max(0, subtotal - overallDiscount);
-    const cgstAmount = Math.round((totalItemsGst / 2) * 100) / 100;
-    const sgstAmount = Math.round((totalItemsGst / 2) * 100) / 100;
-    const grandTotal = Math.round((netSubtotal + totalItemsGst) * 100) / 100;
+    const netSubtotal = Math.max(0, roundCurrency(subtotal - overallDiscount));
+    const cgstAmount = roundCurrency(totalItemsGst / 2);
+    const sgstAmount = roundCurrency(totalItemsGst - cgstAmount);
+    const deliveryFee = roundCurrency(invoice.deliveryCharge || 0);
+    const grandTotal = roundCurrency(netSubtotal + totalItemsGst + deliveryFee);
 
     invoice.items = newBillItems;
     invoice.subtotal = Math.round(subtotal * 100) / 100;
@@ -1356,9 +1491,49 @@ const lookupCustomerByPhone = async (req, res) => {
   }
 };
 
+const getActiveBillingOffers = async (req, res) => {
+  try {
+    const { shop } = await resolveBillingContext(req.user);
+    const now = new Date();
+    const filter = {
+      isActive: true,
+      startDate: { $lte: now },
+      expiryDate: { $gte: now }
+    };
+    if (shop?._id) {
+      filter.$or = [{ shopId: shop._id }, { shopId: null }];
+    }
+
+    const coupons = await Coupon.find(filter)
+      .select('code title description discountPercent minPurchaseAmount expiryDate')
+      .sort({ discountPercent: -1, createdAt: -1 })
+      .lean();
+
+    const waSettings = shop?.settings?.whatsappSettings;
+    const whatsappConfigured = Boolean(
+      waSettings && waSettings.enabled && waSettings.apiKey && waSettings.phoneNumberId
+    );
+    const smsConfigured = Boolean(process.env.SMS_API_URL && process.env.SMS_API_KEY);
+
+    res.status(200).json({
+      success: true,
+      count: coupons.length,
+      coupons,
+      activeOffer: coupons[0] || null,
+      providers: {
+        whatsappConfigured,
+        smsConfigured
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 module.exports = {
   getBillingSettings,
   getBillingPaymentQrs,
+  getActiveBillingOffers,
   lookupProductPOS,
   searchProductPOS,
   createBillingTransaction,

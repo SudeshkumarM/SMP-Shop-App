@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
+import { downloadExcelReport, downloadPdfReport } from '../../utils/exportReports';
 
 const OwnerInvestments = () => {
+  const { user } = useAuth();
   const today = new Date();
   const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const [investments, setInvestments] = useState([]);
@@ -52,8 +55,12 @@ const OwnerInvestments = () => {
   };
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    if (user?.role === 'owner') {
+      fetchData();
+    } else {
+      setLoading(false);
+    }
+  }, [user?.role]);
 
   const handleCreateInvestment = async (e) => {
     e.preventDefault();
@@ -132,6 +139,47 @@ const OwnerInvestments = () => {
     }
   };
 
+  const handleExportExcel = () => {
+    downloadExcelReport({
+      filename: 'smp-investment-portfolio',
+      sheetName: 'Investments',
+      columns: [
+        { header: 'Investment ID', accessor: (inv) => inv.investmentId },
+        { header: 'Investment Name', accessor: (inv) => inv.title || '' },
+        { header: 'Shop', accessor: (inv) => inv.shopId?.name || 'SMP Shop' },
+        { header: 'Total Investment (INR)', accessor: (inv) => Number(inv.amount || 0).toFixed(2) },
+        { header: 'Expected Profit (INR)', accessor: (inv) => inv.expectedProfit == null ? '' : Number(inv.expectedProfit).toFixed(2) },
+        { header: 'Expected Return %', accessor: (inv) => inv.expectedReturnPercentage == null ? '' : `${inv.expectedReturnPercentage}%` },
+        { header: 'Duration', accessor: (inv) => inv.duration || '' },
+        { header: 'Purpose', accessor: (inv) => inv.purpose || inv.title || inv.category || '' },
+        { header: 'Date', accessor: (inv) => inv.date ? new Date(inv.date).toLocaleDateString('en-IN') : '' },
+      ],
+      rows: investments,
+    });
+  };
+
+  const handleExportPdf = () => {
+    downloadPdfReport({
+      filename: 'smp-investment-portfolio',
+      title: 'Capital Investment Portfolio Report',
+      subtitle: 'Committed Capital & Expected Return Ledger',
+      summaryItems: [
+        { label: 'Investment Records', value: investments.length },
+        { label: 'Total Capital Committed', value: `INR ${Number(totalInvestment || 0).toFixed(2)}` },
+      ],
+      columns: [
+        { header: 'ID', accessor: (inv) => inv.investmentId },
+        { header: 'Name', accessor: (inv) => inv.title || '' },
+        { header: 'Shop', accessor: (inv) => inv.shopId?.name || 'SMP' },
+        { header: 'Amount', accessor: (inv) => `INR ${Number(inv.amount || 0).toFixed(2)}` },
+        { header: 'Exp. Profit', accessor: (inv) => inv.expectedProfit == null ? '-' : `INR ${Number(inv.expectedProfit).toFixed(2)}` },
+        { header: 'Duration', accessor: (inv) => inv.duration || '-' },
+        { header: 'Date', accessor: (inv) => inv.date ? new Date(inv.date).toLocaleDateString('en-IN') : '' },
+      ],
+      rows: investments,
+    });
+  };
+
   return (
     <div className="fade-in">
       <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
@@ -140,9 +188,27 @@ const OwnerInvestments = () => {
           <small className="text-muted">Track invested amounts, expected returns, duration, and purpose</small>
         </div>
 
-        <button onClick={openAddInvestment} className="btn btn-primary btn-sm rounded-pill px-3 fw-semibold">
-          <i className="bi bi-bank me-1"></i> Add Investment
-        </button>
+        <div className="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={loading || investments.length === 0}
+            className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={loading || investments.length === 0}
+            className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+          </button>
+          <button onClick={openAddInvestment} className="btn btn-primary btn-sm rounded-pill px-3 fw-semibold">
+            <i className="bi bi-bank me-1"></i> Add Investment
+          </button>
+        </div>
       </div>
 
       {/* KPI Card */}

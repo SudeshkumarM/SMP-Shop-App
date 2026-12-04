@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
+import { downloadExcelReport, downloadPdfReport } from '../../utils/exportReports';
 
 const StaffProducts = () => {
   const [products, setProducts] = useState([]);
@@ -29,12 +30,80 @@ const StaffProducts = () => {
     fetchProducts();
   };
 
+  const handleExportExcel = () => {
+    downloadExcelReport({
+      filename: 'smp-staff-stock-availability',
+      sheetName: 'Branch Stock Check',
+      columns: [
+        { header: 'Product Name', accessor: (p) => p.name },
+        { header: 'Brand', accessor: (p) => p.brand || 'SMP' },
+        { header: 'SKU', accessor: (p) => p.sku },
+        { header: 'Barcode', accessor: (p) => p.barcode },
+        { header: 'Category', accessor: (p) => p.category?.name || 'Apparel' },
+        { header: 'Price Incl. GST (INR)', accessor: (p) => Number(p.finalPrice || p.sellingPrice || 0).toFixed(2) },
+        { header: 'Available Qty', accessor: (p) => p.availableQuantity ?? 0 },
+        {
+          header: 'Stock Status',
+          accessor: (p) => p.availableQuantity <= 0
+            ? 'Out of Stock'
+            : (p.availableQuantity <= (p.lowStockThreshold || 5) ? 'Low Stock Alert' : 'In Stock')
+        },
+      ],
+      rows: products,
+    });
+  };
+
+  const handleExportPdf = () => {
+    downloadPdfReport({
+      filename: 'smp-staff-stock-availability',
+      title: 'Branch Stock Availability Report',
+      subtitle: search ? `Search Filter: ${search}` : 'Assigned Branch Live Rack Stock',
+      summaryItems: [
+        { label: 'Items Listed', value: products.length },
+        { label: 'Out of Stock', value: products.filter((p) => (p.availableQuantity ?? 0) <= 0).length },
+        { label: 'Total Units', value: products.reduce((acc, p) => acc + (Number(p.availableQuantity) || 0), 0) },
+      ],
+      columns: [
+        { header: 'Product', accessor: (p) => p.name },
+        { header: 'SKU', accessor: (p) => p.sku },
+        { header: 'Category', accessor: (p) => p.category?.name || 'Apparel' },
+        { header: 'Price', accessor: (p) => `INR ${Number(p.finalPrice || p.sellingPrice || 0).toFixed(2)}` },
+        { header: 'Stock', accessor: (p) => `${p.availableQuantity ?? 0} units` },
+        {
+          header: 'Status',
+          accessor: (p) => p.availableQuantity <= 0
+            ? 'Out of Stock'
+            : (p.availableQuantity <= (p.lowStockThreshold || 5) ? 'Low Stock' : 'In Stock')
+        },
+      ],
+      rows: products,
+    });
+  };
+
   return (
     <div className="fade-in">
-      <div className="d-flex justify-content-between align-items-center mb-4">
+      <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
         <div>
           <h3 className="fw-bold brand-font mb-0">In-Store Product Availability & Stock Check</h3>
           <small className="text-muted">Quickly verify product inventory, rack stock, barcodes, and pricing</small>
+        </div>
+        <div className="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={loading || products.length === 0}
+            className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={loading || products.length === 0}
+            className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+          </button>
         </div>
       </div>
 

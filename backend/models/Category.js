@@ -23,6 +23,12 @@ const categorySchema = new mongoose.Schema({
     ref: 'Shop',
     required: true
   },
+  branchId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Branch',
+    default: null,
+    index: true
+  },
   description: {
     type: String,
     default: ''
@@ -53,7 +59,7 @@ const categorySchema = new mongoose.Schema({
   timestamps: true
 });
 
-categorySchema.index({ shopId: 1, slug: 1 }, { unique: true });
+categorySchema.index({ shopId: 1, branchId: 1, slug: 1 }, { unique: true });
 
 // Pre-save hook to keep isActive and status in sync
 categorySchema.pre('save', function (next) {

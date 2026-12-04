@@ -1,4 +1,10 @@
-const roundCurrency = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+const roundCurrency = (value) => {
+  const num = Number(value) || 0;
+  if (!Number.isFinite(num)) return 0;
+  const sign = num < 0 ? -1 : 1;
+  const abs = Math.abs(num);
+  return sign * Number(`${Math.round(Number(`${abs.toFixed(6)}e2`))}e-2`);
+};
 
 const invalidInput = (message) => {
   const error = new Error(message);

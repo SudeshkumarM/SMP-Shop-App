@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import SmpLogo from '../../components/common/SmpLogo';
 
 const CustomerLogin = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirect = searchParams.get('redirect') || '/customer/dashboard';
-  const { login } = useAuth();
+  const { login, triggerAuthSplash } = useAuth();
   const { addToast } = useToast();
 
   const [identifier, setIdentifier] = useState('');
@@ -28,6 +29,7 @@ const CustomerLogin = () => {
     setLoading(false);
 
     if (result.success) {
+      await triggerAuthSplash('Welcome to SMP');
       navigate(redirect);
     }
   };
@@ -39,11 +41,8 @@ const CustomerLogin = () => {
           <div className="smp-card p-4 p-md-5 shadow-lg" style={{ backgroundColor: '#1E293B', borderColor: '#334155' }}>
             {/* Header */}
             <div className="text-center mb-4">
-              <div
-                className="d-inline-flex align-items-center justify-content-center bg-primary text-white rounded-3 shadow mb-2"
-                style={{ width: '48px', height: '48px', fontSize: '1.5rem', fontWeight: 800 }}
-              >
-                S
+              <div className="mb-3">
+                <SmpLogo height={40} />
               </div>
               <h3 className="fw-bold brand-font mb-1 text-white">Customer Sign In</h3>
               <p className="text-muted small">Access your SMP orders, cart, wishlist, and profile</p>

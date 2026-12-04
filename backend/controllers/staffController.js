@@ -3,6 +3,10 @@ const Invoice = require('../models/Invoice');
 const Product = require('../models/Product');
 const Customer = require('../models/Customer');
 const Staff = require('../models/Staff');
+const {
+  CUSTOMER_ID_PREFIX,
+  createWithSequentialId
+} = require('../utils/idGenerator');
 
 /**
  * @desc    Get Staff Dashboard Overview
@@ -17,6 +21,7 @@ const getStaffDashboardStats = async (req, res) => {
 
     const baseFilter = { createdAt: { $gte: today } };
     if (shopId) baseFilter.shopId = shopId;
+    if (req.user.branchId) baseFilter.branchId = req.user.branchId;
 
     // Today's POS Orders
     const todayOrders = await Order.find(baseFilter);
@@ -33,6 +38,7 @@ const getStaffDashboardStats = async (req, res) => {
 
     // Recent 10 transactions
     const recentFilter = shopId ? { shopId } : {};
+    if (req.user.branchId) recentFilter.branchId = req.user.branchId;
     const recentTransactions = await Invoice.find(recentFilter)
       .sort({ createdAt: -1 })
       .limit(10);
@@ -132,24 +138,26 @@ const addCustomerQuick = async (req, res) => {
       });
     }
 
-    const custCount = await Customer.countDocuments();
-    const customerId = `CUST-${custCount + 1001}`;
-
-    const customer = await Customer.create({
-      userId: req.user._id,
-      customerId,
-      fullName: fullName.trim(),
-      phone: phone.trim(),
-      email: email ? email.toLowerCase().trim() : `pos_${phone.trim()}@smp.customer`,
-      addresses: street || city ? [{
-        title: 'Primary',
-        street: street || '',
-        city: city || '',
-        state: 'Tamil Nadu',
-        pincode: pincode || '600001',
-        country: 'India',
-        isDefault: true
-      }] : []
+    const customer = await createWithSequentialId({
+      Model: Customer,
+      idField: 'customerId',
+      prefix: CUSTOMER_ID_PREFIX,
+      createDoc: (customerId) => Customer.create({
+        userId: req.user._id,
+        customerId,
+        fullName: fullName.trim(),
+        phone: phone.trim(),
+        email: email ? email.toLowerCase().trim() : `pos_${phone.trim()}@smp.customer`,
+        addresses: street || city ? [{
+          title: 'Primary',
+          street: street || '',
+          city: city || '',
+          state: 'Tamil Nadu',
+          pincode: pincode || '600001',
+          country: 'India',
+          isDefault: true
+        }] : []
+      })
     });
 
     res.status(201).json({
@@ -170,24 +178,38 @@ const addCustomerQuick = async (req, res) => {
 const getProductAvailability = async (req, res) => {
   try {
     const { search, category, page = 1, limit = 20 } = req.query;
-    const filter = { isActive: true };
+    const andClauses = [{ isActive: true }];
 
     if (req.user.shopId) {
-      filter.shopId = req.user.shopId;
+      andClauses.push({ shopId: req.user.shopId });
+    }
+    if (req.user.branchId) {
+      andClauses.push({
+        $or: [
+          { branchId: req.user.branchId },
+          { branchId: null },
+          { branchId: { $exists: false } }
+        ]
+      });
     }
 
     if (search) {
-      filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { barcode: { $regex: search, $options: 'i' } },
-        { sku: { $regex: search, $options: 'i' } },
-        { brand: { $regex: search, $options: 'i' } }
-      ];
+      const escapedSearch = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      andClauses.push({
+        $or: [
+          { name: { $regex: escapedSearch, $options: 'i' } },
+          { barcode: { $regex: escapedSearch, $options: 'i' } },
+          { sku: { $regex: escapedSearch, $options: 'i' } },
+          { brand: { $regex: escapedSearch, $options: 'i' } }
+        ]
+      });
     }
 
     if (category) {
-      filter.category = category;
+      andClauses.push({ category });
     }
+
+    const filter = andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);

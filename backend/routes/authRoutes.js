@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const {
+  getRegistrationChallenge,
   registerCustomer,
   loginCustomer,
   loginStaff,
@@ -10,6 +11,7 @@ const {
   forgotPassword,
   resetPassword,
   forgotPasswordEmail,
+  verifyResetPasswordToken,
   resetPasswordWithToken,
   getMe,
   updateProfile,
@@ -27,6 +29,7 @@ const {
 } = require('../middleware/rateLimiter');
 
 // Customer Auth
+router.post('/customer/registration-challenge', registrationRateLimiter, customerSystemMaintenance, getRegistrationChallenge);
 router.post('/customer/register', registrationRateLimiter, customerSystemMaintenance, registerCustomer);
 router.post('/customer/login', loginRateLimiter, customerSystemMaintenance, loginCustomer);
 router.post('/customer/verify-email', registrationRateLimiter, customerSystemMaintenance, verifyCustomerEmail);
@@ -46,6 +49,7 @@ router.post('/owner/setup-initial', recoveryRateLimiter, setupInitialOwner);
 router.post('/forgot-password', recoveryRateLimiter, customerSystemMaintenance, forgotPassword);
 router.post('/reset-password', recoveryRateLimiter, customerSystemMaintenance, resetPassword);
 router.post('/forgot-password-email', recoveryRateLimiter, customerSystemMaintenance, forgotPasswordEmail);
+router.get('/reset-password/:token/verify', recoveryRateLimiter, customerSystemMaintenance, verifyResetPasswordToken);
 router.post('/reset-password/:token', recoveryRateLimiter, customerSystemMaintenance, resetPasswordWithToken);
 
 // Profile

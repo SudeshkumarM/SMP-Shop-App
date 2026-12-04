@@ -59,8 +59,8 @@ const AdminHelp = () => {
                   <h4 className="fw-bold text-white mb-3"><i className="bi bi-people text-primary me-2"></i>Staff Account Provisioning</h4>
                   <p className="text-muted">Staff accounts can only be provisioned by the Shop Administrator:</p>
                   <ol className="list-group list-group-numbered mb-3">
-                    <li className="list-group-item border-0 ps-0 text-white" style={{ backgroundColor: 'transparent' }}>Go to <Link to="/admin/staff" className="fw-semibold text-primary">Staff Management</Link> and click <strong>"Create New Staff"</strong>.</li>
-                    <li className="list-group-item border-0 ps-0 text-white" style={{ backgroundColor: 'transparent' }}>Assign a unique <strong>Staff ID</strong> (e.g. <code>STF-1003</code>) and unique <strong>Username</strong> (e.g. <code>kumar01</code>).</li>
+                    <li className="list-group-item border-0 ps-0 text-white" style={{ backgroundColor: 'transparent' }}>Go to <Link to="/go-to-smp-admin/staff" className="fw-semibold text-primary">Staff Management</Link> and click <strong>"Create New Staff"</strong>.</li>
+                    <li className="list-group-item border-0 ps-0 text-white" style={{ backgroundColor: 'transparent' }}>Assign a unique <strong>Staff ID</strong> (e.g. <code>SMP_STF0001</code>) and unique <strong>Username</strong> (e.g. <code>kumar01</code>).</li>
                     <li className="list-group-item border-0 ps-0 text-white" style={{ backgroundColor: 'transparent' }}>Enter full name, contact email, mobile number, department, and designation.</li>
                     <li className="list-group-item border-0 ps-0 text-white" style={{ backgroundColor: 'transparent' }}>Set an initial temporary password. Staff must change it after their first login.</li>
                     <li className="list-group-item border-0 ps-0 text-white" style={{ backgroundColor: 'transparent' }}>Configure the <strong>"Can Edit Bills"</strong> permission toggle if this cashier is authorized to correct bills.</li>
@@ -76,7 +76,7 @@ const AdminHelp = () => {
                   <h4 className="fw-bold text-white mb-3"><i className="bi bi-person-badge text-primary me-2"></i>Customer CRM & Excel Data Management</h4>
                   <p className="text-muted">Manage the customer directory, purchase histories, and data exports:</p>
                   <ul className="text-muted small lh-lg">
-                    <li><strong>Customer Lookup:</strong> Search by mobile number, customer ID, or full name in <Link to="/admin/customers" className="fw-bold text-primary">Customer Management</Link>.</li>
+                    <li><strong>Customer Lookup:</strong> Search by mobile number, customer ID, or full name in <Link to="/go-to-smp-admin/customers" className="fw-bold text-primary">Customer Management</Link>.</li>
                     <li><strong>Account Activation / Block:</strong> Deactivate compromised accounts to block checkout and login instantly.</li>
                     <li><strong>Password Reset:</strong> Admins can generate a reset link or temporary password for customers locked out.</li>
                     <li><strong>Excel Export:</strong> Export customer purchase records to an Excel (.xlsx) file with one click for offline loyalty analysis.</li>
@@ -94,11 +94,11 @@ const AdminHelp = () => {
                       <li><strong>Product Catalog:</strong> Fully dynamic — Admin & Owner can create, edit, or delete products anytime.</li>
                       <li><strong>Selling Price & Cost Price:</strong> Configurable per product with margin calculation.</li>
                       <li><strong>GST Percentage:</strong> 5%, 12%, or 18% (Configurable).</li>
-                      <li><strong>Stock & Inwarding:</strong> Restock or adjust inventory through Purchase Stock Entry in <Link to="/admin/inventory" className="fw-bold text-primary">Inventory Management</Link>.</li>
+                      <li><strong>Stock & Inwarding:</strong> Restock or adjust inventory through Purchase Stock Entry in <Link to="/go-to-smp-admin/inventory" className="fw-bold text-primary">Inventory Management</Link>.</li>
                       <li><strong>Product Deletion:</strong> Deleting a product removes it from storefront and POS billing immediately.</li>
                     </ul>
                   </div>
-                  <Link to="/admin/products" className="btn btn-primary btn-sm fw-bold px-3">
+                  <Link to="/go-to-smp-admin/products" className="btn btn-primary btn-sm fw-bold px-3">
                     Open Product Management <i className="bi bi-arrow-right ms-1"></i>
                   </Link>
                 </div>

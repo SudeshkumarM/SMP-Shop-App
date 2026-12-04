@@ -1,8 +1,10 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { usePwa } from '../../context/PwaContext';
 
 const TopHeader = ({ title, subtitle, module, onToggleSidebar, sidebarOpen = false }) => {
   const { user } = useAuth();
+  const { canInstall, installLabel, triggerInstall } = usePwa();
 
   const getRoleBadgeBg = () => {
     if (module === 'owner') return '#B91C1C';
@@ -39,6 +41,17 @@ const TopHeader = ({ title, subtitle, module, onToggleSidebar, sidebarOpen = fal
       </div>
 
       <div className="d-flex align-items-center gap-2 gap-md-3">
+        {canInstall && (
+          <button
+            type="button"
+            onClick={triggerInstall}
+            className="btn btn-outline-info btn-sm rounded-pill px-2 px-sm-3 d-inline-flex align-items-center gap-1 fw-semibold flex-shrink-0"
+            title={installLabel}
+          >
+            <i className="bi bi-download"></i>
+            <span className="d-none d-sm-inline">{installLabel}</span>
+          </button>
+        )}
         {/* Active Shop Badge */}
         <div
           className="d-none d-md-flex align-items-center gap-2 px-3 py-1 rounded-pill"

@@ -22,9 +22,13 @@ const UserAccessControl = () => {
   const [saving, setSaving] = useState(false);
   const [customerSystemEnabled, setCustomerSystemEnabled] = useState(true);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
-  const [maintenanceTitle, setMaintenanceTitle] = useState('Temporarily Unavailable');
+  const [maintenanceTitle, setMaintenanceTitle] = useState('Temporarily Services Unavailable');
   const [maintenanceReason, setMaintenanceReason] = useState('');
   const [loadError, setLoadError] = useState(false);
+  const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null); // 'disable_system' | 'enable_maintenance'
+  const [modalReason, setModalReason] = useState('');
+  const [modalError, setModalError] = useState('');
 
   const loadSettings = async () => {
     setLoadError(false);
@@ -33,7 +37,7 @@ const UserAccessControl = () => {
       const settings = res.data.settings || res.data.customerSystem;
       setCustomerSystemEnabled(settings.customerSystemEnabled !== false);
       setMaintenanceMode(settings.maintenanceMode === true);
-      setMaintenanceTitle(settings.maintenanceTitle || 'Temporarily Unavailable');
+      setMaintenanceTitle(settings.maintenanceTitle || 'Temporarily Services Unavailable');
       setMaintenanceReason(settings.maintenanceReason || '');
     } catch (error) {
       setLoadError(true);
@@ -48,17 +52,70 @@ const UserAccessControl = () => {
   }, []);
 
   const setCustomerSystemStatus = (enabled) => {
-    if (!enabled && !window.confirm('Turn off customer login, registration, and customer services?')) return;
-    setCustomerSystemEnabled(enabled);
+    if (!enabled) {
+      setPendingAction('disable_system');
+      setModalReason(maintenanceReason || '');
+      setModalError('');
+      setCloseModalOpen(true);
+      return;
+    }
+    setCustomerSystemEnabled(true);
   };
 
   const setMaintenanceStatus = (enabled) => {
-    if (enabled && !window.confirm('Enable maintenance mode and temporarily block customer access?')) return;
-    setMaintenanceMode(enabled);
+    if (enabled) {
+      setPendingAction('enable_maintenance');
+      setModalReason(maintenanceReason || '');
+      setModalError('');
+      setCloseModalOpen(true);
+      return;
+    }
+    setMaintenanceMode(false);
+  };
+
+  const handleConfirmClose = async (e) => {
+    e.preventDefault();
+    const trimmed = modalReason.trim();
+    if (!trimmed) {
+      setModalError('Please enter the reason for temporarily closing customer services.');
+      return;
+    }
+
+    const nextEnabled = pendingAction === 'disable_system' ? false : customerSystemEnabled;
+    const nextMaint = pendingAction === 'enable_maintenance' ? true : maintenanceMode;
+
+    setSaving(true);
+    try {
+      const res = await api.put('/settings/customer-system', {
+        customerSystemEnabled: nextEnabled,
+        maintenanceMode: nextMaint,
+        maintenanceTitle: maintenanceTitle || 'Temporarily Services Unavailable',
+        maintenanceReason: trimmed
+      });
+      if (res.data.success) {
+        setCustomerSystemEnabled(nextEnabled);
+        setMaintenanceMode(nextMaint);
+        setMaintenanceReason(trimmed);
+        setCloseModalOpen(false);
+        setPendingAction(null);
+        addToast('Customer services temporarily closed with maintenance notice.', 'success');
+        await loadSettings();
+      } else {
+        setModalError(res.data.message || 'Could not save customer system status.');
+      }
+    } catch (error) {
+      setModalError(error.response?.data?.message || 'Failed to temporarily close customer services.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const save = async (event) => {
     event.preventDefault();
+    if ((!customerSystemEnabled || maintenanceMode) && !maintenanceReason.trim()) {
+      addToast('Please enter a reason for temporarily closing customer services.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const res = await api.put('/settings/customer-system', {
@@ -157,6 +214,83 @@ const UserAccessControl = () => {
           </button>
         </div>
       </form>
+
+      {closeModalOpen && (
+        <div
+          className="modal d-block"
+          tabIndex="-1"
+          role="dialog"
+          aria-modal="true"
+          style={{ backgroundColor: 'rgba(2, 6, 23, 0.8)', zIndex: 1060 }}
+        >
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content text-white border-secondary" style={{ backgroundColor: '#0F172A' }}>
+              <form onSubmit={handleConfirmClose}>
+                <div className="modal-header border-secondary">
+                  <h5 className="modal-title fw-bold d-flex align-items-center gap-2">
+                    <i className="bi bi-exclamation-triangle-fill text-danger"></i>
+                    Temporarily Close Customer Services
+                  </h5>
+                  <button
+                    type="button"
+                    className="btn-close btn-close-white"
+                    onClick={() => {
+                      setCloseModalOpen(false);
+                      setPendingAction(null);
+                    }}
+                    disabled={saving}
+                  ></button>
+                </div>
+                <div className="modal-body">
+                  <p className="small text-secondary mb-3">
+                    Customers will immediately see the maintenance screen on customer routes, while Staff, Admin, and Owner portals remain active.
+                  </p>
+                  <label className="form-label fw-semibold text-white">
+                    Reason for temporarily closing customer services <span className="text-danger">*</span>
+                  </label>
+                  <textarea
+                    className="form-control bg-dark text-white border-secondary"
+                    rows={4}
+                    maxLength={1000}
+                    required
+                    value={modalReason}
+                    onChange={(e) => {
+                      setModalReason(e.target.value);
+                      if (modalError) setModalError('');
+                    }}
+                    placeholder="e.g., Inventory audit and annual store upgrade. Services resume shortly."
+                  />
+                  {modalError && (
+                    <div className="alert alert-danger py-2 px-3 small mt-3 mb-0">
+                      {modalError}
+                    </div>
+                  )}
+                </div>
+                <div className="modal-footer border-secondary">
+                  <button
+                    type="button"
+                    className="btn btn-outline-light rounded-pill px-4"
+                    onClick={() => {
+                      setCloseModalOpen(false);
+                      setPendingAction(null);
+                    }}
+                    disabled={saving}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-danger fw-bold rounded-pill px-4"
+                    disabled={saving || !modalReason.trim()}
+                  >
+                    {saving ? 'Closing...' : 'Confirm & Close'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

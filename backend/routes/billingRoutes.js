@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   getBillingSettings,
   getBillingPaymentQrs,
+  getActiveBillingOffers,
   lookupProductPOS,
   searchProductPOS,
   createBillingTransaction,
@@ -33,6 +34,7 @@ router.use(authorize('staff', 'admin', 'owner'));
 
 router.get('/settings', getBillingSettings);
 router.get('/payment-qrs', getBillingPaymentQrs);
+router.get('/active-offers', getActiveBillingOffers);
 router.get('/lookup-product/:code', scannerFeatureEnabled, lookupProductPOS);
 router.get('/search-product', searchProductPOS);
 router.get('/customer-lookup/:phone', lookupCustomerByPhone);

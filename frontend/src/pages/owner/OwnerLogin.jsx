@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import SmpLogo from '../../components/common/SmpLogo';
 
 const OwnerLogin = () => {
   const navigate = useNavigate();
-  const { user, isAuthenticated, login } = useAuth();
+  const { user, isAuthenticated, login, triggerAuthSplash, splash } = useAuth();
   const { addToast } = useToast();
 
   const [email, setEmail] = useState('');
@@ -14,14 +15,14 @@ const OwnerLogin = () => {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && !splash?.visible) {
       if (user?.role === 'owner') {
-        navigate('/owner/dashboard', { replace: true });
+        navigate('/go-to-smp-owner/dashboard', { replace: true });
       } else {
         navigate('/', { replace: true });
       }
     }
-  }, [isAuthenticated, user, navigate]);
+  }, [isAuthenticated, user, navigate, splash?.visible]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -35,7 +36,8 @@ const OwnerLogin = () => {
     setLoading(false);
 
     if (result.success) {
-      navigate('/owner/dashboard');
+      await triggerAuthSplash('Master Owner Console');
+      navigate('/go-to-smp-owner/dashboard');
     }
   };
 
@@ -45,11 +47,8 @@ const OwnerLogin = () => {
         <div className="col-lg-5 col-md-7 col-sm-9">
           <div className="smp-card p-4 p-md-5 shadow-lg" style={{ backgroundColor: '#1E293B', borderColor: '#334155' }}>
             <div className="text-center mb-4">
-              <div
-                className="d-inline-flex align-items-center justify-content-center text-white rounded-3 shadow mb-2"
-                style={{ width: '48px', height: '48px', fontSize: '1.4rem', backgroundColor: '#0F172A', border: '1px solid #334155' }}
-              >
-                <i className="bi bi-briefcase-fill text-primary"></i>
+              <div className="mb-3">
+                <SmpLogo height={40} />
               </div>
               <h3 className="fw-bold brand-font mb-1 text-white">Master Owner Portal</h3>
               <p className="text-muted small">Multi-Shop Governance, Investments & Profit Audits</p>

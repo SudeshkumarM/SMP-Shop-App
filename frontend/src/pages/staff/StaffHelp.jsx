@@ -62,7 +62,7 @@ const StaffHelp = () => {
                   <p className="text-muted">Follow these high-speed counter billing procedures for every customer walk-in:</p>
                   <ol className="list-group list-group-numbered mb-4">
                     <li className="list-group-item border-0 ps-0">
-                      <strong>Open POS Billing:</strong> Navigate to <Link to="/staff/billing" className="text-success fw-semibold">New Billing</Link> in the sidebar.
+                      <strong>Open POS Billing:</strong> Navigate to <Link to="/go-to-smp-staff/billing" className="text-success fw-semibold">New Billing</Link> in the sidebar.
                     </li>
                     <li className="list-group-item border-0 ps-0">
                       <strong>Add Product / Scan Barcode:</strong> Focus the Barcode / SKU field and scan a saved product label, enter its saved code, or find it in the catalog.
@@ -94,7 +94,7 @@ const StaffHelp = () => {
                     <div className="fw-bold text-dark mb-1">Your Login Credentials:</div>
                     <ul className="mb-0 ps-3">
                       <li><strong>Username:</strong> Individual staff username assigned by Admin (e.g. <code>kumar01</code>, <code>staff02</code>).</li>
-                      <li><strong>Alternative Login:</strong> You can also log in with your official staff email or Staff ID (e.g. <code>STF-1001</code>).</li>
+                      <li><strong>Alternative Login:</strong> You can also log in with your official staff email or Staff ID (e.g. <code>SMP_STF0001</code>).</li>
                       <li><strong>Password:</strong> Your initial temporary password provided by Admin (must be changed upon first login).</li>
                     </ul>
                   </div>
@@ -120,7 +120,7 @@ const StaffHelp = () => {
                       </div>
                     </div>
                   </div>
-                  <p className="small text-muted">To reprint an invoice, visit <Link to="/staff/billing-history" className="text-success fw-bold">Billing History</Link> and click the print icon on the corresponding row.</p>
+                  <p className="small text-muted">To reprint an invoice, visit <Link to="/go-to-smp-staff/billing-history" className="text-success fw-bold">Billing History</Link> and click the print icon on the corresponding row.</p>
                 </div>
               )}
 
@@ -130,7 +130,7 @@ const StaffHelp = () => {
                   <p className="text-muted">Always check product availability when assisting floor customers:</p>
                   <div className="p-3 border rounded mb-3 bg-light">
                     <div className="fw-bold text-dark mb-1">Product View Terminal:</div>
-                    <div className="small text-muted mb-2">Visit <Link to="/staff/products" className="text-success fw-bold">Product View</Link> to inspect:</div>
+                    <div className="small text-muted mb-2">Visit <Link to="/go-to-smp-staff/products" className="text-success fw-bold">Product View</Link> to inspect:</div>
                     <ul className="small text-muted mb-0 ps-3">
                       <li>Real-time stock count for the Shirt.</li>
                       <li>Current Selling Price (₹500) and GST rate (5%).</li>
@@ -147,7 +147,7 @@ const StaffHelp = () => {
                   <p className="text-muted">Keep your staff account credentials confidential:</p>
                   <ul className="text-muted small lh-lg">
                     <li><strong>Forgot Password:</strong> Use the <Link to="/customer/forgot-password" className="text-success fw-bold">Forgot Password</Link> portal to reset via registered mobile OTP.</li>
-                    <li><strong>Change Password:</strong> Navigate to <Link to="/staff/profile" className="text-success fw-bold">My Profile</Link> to change your current password.</li>
+                    <li><strong>Change Password:</strong> Navigate to <Link to="/go-to-smp-staff/profile" className="text-success fw-bold">My Profile</Link> to change your current password.</li>
                     <li><strong>Admin Reset:</strong> If locked out or deactivated, request your Shop Admin to reset your temporary password in the Admin Staff Console.</li>
                   </ul>
                 </div>

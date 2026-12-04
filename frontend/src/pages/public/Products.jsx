@@ -8,11 +8,13 @@ const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);
 
   // Filters State
   const [keyword, setKeyword] = useState(searchParams.get('keyword') || '');
+  const [branchId, setBranchId] = useState(searchParams.get('branchId') || '');
   const [category, setCategory] = useState(searchParams.get('category') || '');
   const [brand, setBrand] = useState(searchParams.get('brand') || '');
   const [size, setSize] = useState(searchParams.get('size') || '');
@@ -22,18 +24,36 @@ const Products = () => {
   const [inStock, setInStock] = useState(searchParams.get('inStock') === 'true');
   const [sort, setSort] = useState(searchParams.get('sort') || 'newest');
 
-  // Load categories on mount
+  // Load branches on mount and sync in real time
+  useEffect(() => {
+    const loadBranches = () => {
+      api.get('/products/branches/list')
+        .then((res) => {
+          if (res.data?.success) setBranches(res.data.branches || []);
+        })
+        .catch(() => {});
+    };
+    loadBranches();
+    socket.on('branch:updated', loadBranches);
+    return () => {
+      socket.off('branch:updated', loadBranches);
+    };
+  }, []);
+
+  // Load categories (filtered by branch when selected)
   useEffect(() => {
     const fetchCats = async () => {
       try {
-        const res = await api.get('/products/categories/list');
+        const res = await api.get('/products/categories/list', {
+          params: branchId ? { branchId } : {}
+        });
         if (res.data.success) setCategories(res.data.categories);
       } catch (e) {
         console.error('Failed to load categories', e);
       }
     };
     fetchCats();
-  }, []);
+  }, [branchId]);
 
   // Fetch filtered products
   const fetchProducts = async () => {
@@ -41,6 +61,7 @@ const Products = () => {
     try {
       const params = {};
       if (keyword) params.keyword = keyword;
+      if (branchId) params.branchId = branchId;
       if (category) params.category = category;
       if (brand) params.brand = brand;
       if (size) params.size = size;
@@ -76,7 +97,7 @@ const Products = () => {
       socket.off('product:updated', handleRealtimeUpdate);
       socket.off('inventory:updated', handleRealtimeUpdate);
     };
-  }, [category, brand, size, colour, sort, inStock]);
+  }, [branchId, category, brand, size, colour, sort, inStock]);
 
   const handleApplyFilter = (e) => {
     e.preventDefault();
@@ -85,6 +106,7 @@ const Products = () => {
 
   const handleClearFilters = () => {
     setKeyword('');
+    setBranchId('');
     setCategory('');
     setBrand('');
     setSize('');
@@ -152,6 +174,28 @@ const Products = () => {
                 </div>
               </div>
 
+              {/* Branch (shown when multiple branches exist) */}
+              {branches.length > 1 && (
+                <div className="mb-3">
+                  <label className="form-label small fw-bold text-uppercase text-white">Branch</label>
+                  <select
+                    className="form-select form-select-sm"
+                    value={branchId}
+                    onChange={(e) => {
+                      setBranchId(e.target.value);
+                      setCategory('');
+                    }}
+                  >
+                    <option value="">All Branches</option>
+                    {branches.map((b) => (
+                      <option key={b._id} value={b._id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* Category */}
               <div className="mb-3">
                 <label className="form-label small fw-bold text-uppercase text-white">Category</label>
@@ -162,8 +206,8 @@ const Products = () => {
                 >
                   <option value="">All Categories</option>
                   {categories.map((c) => (
-                    <option key={c._id} value={c.slug}>
-                      {c.name}
+                    <option key={c._id} value={c.slug || c._id}>
+                      {c.name}{!branchId && c.branchId?.name && branches.length > 1 ? ` (${c.branchId.name})` : ''}
                     </option>
                   ))}
                 </select>
@@ -256,9 +300,9 @@ const Products = () => {
               </button>
             </div>
           ) : (
-            <div className="row g-3">
+            <div className="smp-product-grid smp-product-grid-catalog">
               {products.map((product) => (
-                <div className="col-lg-4 col-sm-6" key={product._id}>
+                <div className="smp-product-grid-item" key={product._id}>
                   <ProductCard product={product} />
                 </div>
               ))}

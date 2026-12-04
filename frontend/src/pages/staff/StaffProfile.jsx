@@ -64,7 +64,7 @@ const StaffProfile = () => {
               <div>
                 <h4 className="fw-bold brand-font text-white mb-0">{user?.name}</h4>
                 <span className="badge mt-1" style={{ backgroundColor: '#10B981', color: '#FFFFFF' }}>
-                  Staff ID: {profile?.staffId || 'STF-1001'}
+                  Staff ID: {profile?.staffId || 'SMP_STF0001'}
                 </span>
               </div>
             </div>

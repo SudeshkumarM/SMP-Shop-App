@@ -3,11 +3,14 @@ const router = express.Router();
 const multer = require('multer');
 const path = require('path');
 const {
+  getBranchesList,
   getProducts,
   getProductById,
   createProduct,
   updateProduct,
   deleteProduct,
+  recoverProduct,
+  assignBranchCatalogue,
   getCategories,
   createCategory,
   updateCategory,
@@ -67,6 +70,7 @@ const handleExcelUpload = (req, res, next) => {
 router.get('/', optionalAuth, customerSystemMaintenance, getProducts);
 router.get('/delivery/rules', optionalAuth, customerSystemMaintenance, getShopDeliveryRules);
 router.get('/offers/active', optionalAuth, customerSystemMaintenance, getActiveCoupons);
+router.get('/branches/list', optionalAuth, customerSystemMaintenance, getBranchesList);
 router.get('/categories/list', optionalAuth, customerSystemMaintenance, getCategories);
 router.get('/export-excel', protect, authorize('admin', 'owner'), exportProductsExcel);
 
@@ -91,11 +95,13 @@ router.post('/categories', protect, authorize('admin', 'owner'), createCategory)
 router.put('/categories/:id', protect, authorize('admin', 'owner'), updateCategory);
 router.delete('/categories/:id', protect, authorize('admin', 'owner'), deleteCategory);
 
-// Protected Product CRUD endpoints
-router.post('/', protect, authorize('admin', 'owner', 'staff'), createProduct);
+// Protected Product CRUD endpoints (Admin and Owner ONLY)
+router.post('/assign-catalogue', protect, authorize('admin', 'owner'), assignBranchCatalogue);
+router.post('/import-excel', protect, authorize('admin', 'owner'), handleExcelUpload, importProductsExcel);
+router.post('/', protect, authorize('admin', 'owner'), createProduct);
+router.put('/:id/recover', protect, authorize('admin', 'owner'), recoverProduct);
 router.put('/:id', protect, authorize('admin', 'owner'), updateProduct);
 router.delete('/:id', protect, authorize('admin', 'owner'), deleteProduct);
-router.post('/import-excel', protect, authorize('admin', 'owner'), handleExcelUpload, importProductsExcel);
 router.get('/:id', optionalAuth, customerSystemMaintenance, getProductById);
 
 module.exports = router;

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import SmpLogo from './SmpLogo';
 
 const CustomerAccessGate = ({ children }) => {
   const [loading, setLoading] = useState(true);
@@ -38,31 +39,70 @@ const CustomerAccessGate = ({ children }) => {
 
   if (!unavailable) return children;
 
-  const title = settings.maintenanceTitle || 'Temporarily Unavailable';
+  const title = settings.maintenanceTitle && settings.maintenanceTitle !== 'Temporarily Unavailable'
+    ? settings.maintenanceTitle
+    : 'Temporarily Services Unavailable';
   const reason = settings.maintenanceReason ||
-    'Our customer services are temporarily unavailable due to scheduled system maintenance.';
+    'Scheduled system maintenance is currently underway.';
 
   return (
-    <div className="container py-5 fade-in">
-      <div className="row justify-content-center">
-        <div className="col-lg-7 col-md-9">
-          <div className="smp-card p-4 p-md-5 text-center shadow-lg" style={{ backgroundColor: '#1E293B', border: '1px solid #334155' }}>
-            <div className="d-inline-flex align-items-center justify-content-center rounded-circle mb-4" style={{ width: '72px', height: '72px', backgroundColor: '#7F1D1D', color: '#FEE2E2' }}>
-              <i className="bi bi-tools fs-2"></i>
-            </div>
-            <h2 className="fw-bold text-white mb-3">{title}</h2>
-            <p className="lead mb-2" style={{ color: '#CBD5E1' }}>Our customer services are temporarily unavailable.</p>
-            <h6 className="text-white mt-4">Reason for temporary closure:</h6>
-            <p className="mb-4" style={{ color: '#CBD5E1' }}>{reason}</p>
-            <p className="text-white mb-1">We apologize for the inconvenience.</p>
-            <p className="mb-4" style={{ color: '#CBD5E1' }}>Please try again later.<br />Thank you for your understanding.</p>
-            <div className="d-flex justify-content-center gap-2 flex-wrap">
-              <Link to="/" className="btn btn-outline-light rounded-pill px-4">
-                <i className="bi bi-house me-2"></i>Back to Home
-              </Link>
-              <Link to="/contact" className="btn btn-primary rounded-pill px-4">
-                <i className="bi bi-headset me-2"></i>Contact Support
-              </Link>
+    <div
+      className="min-vh-100 d-flex align-items-center justify-content-center py-5 px-3 fade-in"
+      style={{
+        background: 'radial-gradient(circle at top, #1E1B4B 0%, #0B0E17 55%, #1A0A0E 100%)',
+      }}
+    >
+      <div className="container">
+        <div className="row justify-content-center">
+          <div className="col-lg-7 col-md-9">
+            <div
+              className="smp-card p-4 p-md-5 text-center shadow-lg"
+              style={{
+                backgroundColor: '#111827',
+                border: '1px solid rgba(220, 38, 38, 0.35)',
+                borderRadius: '1.25rem',
+              }}
+            >
+              <div className="mb-4">
+                <SmpLogo height={52} />
+              </div>
+
+              <div
+                className="d-inline-flex align-items-center justify-content-center rounded-circle mb-3"
+                style={{ width: '68px', height: '68px', backgroundColor: 'rgba(185, 28, 28, 0.2)', color: '#FCA5A5', border: '1px solid rgba(248, 113, 113, 0.35)' }}
+              >
+                <i className="bi bi-tools fs-2"></i>
+              </div>
+
+              <h2 className="fw-bold text-white mb-2">{title}</h2>
+              <p className="lead mb-4" style={{ color: '#CBD5E1' }}>
+                Our services are temporarily unavailable for a few days.
+              </p>
+
+              <div
+                className="p-3 rounded-3 mb-4 text-start"
+                style={{ backgroundColor: 'rgba(15, 23, 42, 0.9)', border: '1px solid #334155' }}
+              >
+                <div className="small text-uppercase fw-bold mb-1" style={{ color: '#FCA5A5', letterSpacing: '0.05em' }}>
+                  Maintenance Notice
+                </div>
+                <p className="mb-0 text-white fw-semibold">
+                  Reason: <span style={{ color: '#E2E8F0', fontWeight: 400 }}>{reason}</span>
+                </p>
+              </div>
+
+              <p className="mb-4" style={{ color: '#94A3B8' }}>
+                Please try again later. Thank you for your patience and understanding.
+              </p>
+
+              <div className="d-flex justify-content-center gap-2 flex-wrap">
+                <Link to="/" className="btn btn-outline-light rounded-pill px-4">
+                  <i className="bi bi-house me-2"></i>Back to Home
+                </Link>
+                <Link to="/contact" className="btn btn-danger rounded-pill px-4">
+                  <i className="bi bi-headset me-2"></i>Contact Support
+                </Link>
+              </div>
             </div>
           </div>
         </div>

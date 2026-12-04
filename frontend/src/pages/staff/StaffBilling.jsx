@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import api from '../../services/api';
 import socket from '../../services/socket';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import InvoicePrintModal from '../../components/pos/InvoicePrintModal';
 import QRCodeVisual from '../../components/common/QRCodeVisual';
 
@@ -51,6 +52,7 @@ const resolvePaymentQrImageUrl = (imageUrl) => {
 
 const StaffBilling = () => {
   const { addToast } = useToast();
+  const { user } = useAuth();
   const searchInputRef = useRef(null);
   const barcodeInputRef = useRef(null);
   const videoRef = useRef(null);
@@ -110,6 +112,12 @@ const StaffBilling = () => {
   const [createdInvoice, setCreatedInvoice] = useState(null);
   const [selectedPastInvoice, setSelectedPastInvoice] = useState(null);
 
+  // Promotional Offer Sharing State (Optional, OFF by default)
+  const [shareAvailableOffers, setShareAvailableOffers] = useState(false);
+  const [activeOffers, setActiveOffers] = useState([]);
+  const [activeOffersLoaded, setActiveOffersLoaded] = useState(false);
+  const [lastPromoShareResult, setLastPromoShareResult] = useState(null);
+
   const loadPaymentQrSettings = async () => {
     setPaymentQrLoading(true);
     setPaymentQrLoadError('');
@@ -165,6 +173,10 @@ const StaffBilling = () => {
   };
 
   useEffect(() => {
+    if (!['staff', 'admin', 'owner'].includes(user?.role)) {
+      return undefined;
+    }
+
     fetchProducts();
     api.get('/settings/scanner')
       .then((res) => setScannerEnabled(res.data?.settings?.scannerActivated === true))
@@ -185,6 +197,16 @@ const StaffBilling = () => {
         setBillingSettingsLoaded(false);
         addToast(err.response?.data?.message || err.message || 'Billing settings could not be loaded.', 'error');
       });
+    api.get('/billing/active-offers')
+      .then((res) => {
+        setActiveOffers(res.data?.offers || []);
+      })
+      .catch(() => {
+        setActiveOffers([]);
+      })
+      .finally(() => {
+        setActiveOffersLoaded(true);
+      });
 
     if (barcodeInputRef.current) {
       barcodeInputRef.current.focus();
@@ -202,7 +224,7 @@ const StaffBilling = () => {
       socket.off('product:updated', handleSync);
       socket.off('inventory:updated', handleSync);
     };
-  }, []);
+  }, [user?.role]);
 
   // Debounced Customer Phone Lookup
   useEffect(() => {
@@ -374,18 +396,24 @@ const StaffBilling = () => {
 
   // Calculations
   const calculateTotals = () => {
-    const roundCurrency = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+    const roundCurrency = (value) => {
+      const num = Number(value) || 0;
+      if (!Number.isFinite(num)) return 0;
+      const sign = num < 0 ? -1 : 1;
+      const abs = Math.abs(num);
+      return sign * Number(`${Math.round(Number(`${abs.toFixed(6)}e2`))}e-2`);
+    };
     const lines = billItems.map((item) => ({
-      baseAmount: item.unitPrice * item.quantity,
+      baseAmount: roundCurrency(Number(item.unitPrice) * Number(item.quantity)),
       gstPercent: Number(item.gstPercent) || 0
     }));
     const subtotal = lines.reduce((sum, line) => sum + line.baseAmount, 0);
     const roundedSubtotal = roundCurrency(subtotal);
     let overallDiscount = 0;
     if (discountType === 'percent' && discountValue > 0) {
-      overallDiscount = subtotal * Math.min(Number(discountValue), 100) / 100;
+      overallDiscount = roundedSubtotal * Math.min(Number(discountValue), 100) / 100;
     } else if (discountType === 'flat' && discountValue > 0) {
-      overallDiscount = Math.min(Number(discountValue), subtotal);
+      overallDiscount = Math.min(Number(discountValue), roundedSubtotal);
     }
     overallDiscount = roundCurrency(overallDiscount);
 
@@ -620,13 +648,33 @@ const StaffBilling = () => {
         amountReceived: paymentMethod === 'POS_CASH' ? Number(amountReceived) : undefined,
         paymentConfirmed: paymentMethod !== 'POS_CASH' && paymentConfirmed,
         paymentReference: paymentReference.trim() || undefined,
-        paymentQrId: paymentMethod === 'POS_UPI_QR' ? selectedPaymentQrId : undefined
+        paymentQrId: paymentMethod === 'POS_UPI_QR' ? selectedPaymentQrId : undefined,
+        shareAvailableOffers
       });
 
       if (res.data?.success && res.data?.invoice?._id) {
         billingRequestIdRef.current = createBillingRequestId();
         const delStatus = res.data.deliveryStatus || 'Sent';
         addToast(`Invoice generated successfully! Bill: ${res.data.invoice?.invoiceNumber}`, 'success');
+
+        const promoResult = res.data.promoShare || res.data.invoice?.promoShare || null;
+        setLastPromoShareResult(promoResult ? {
+          ...promoResult,
+          invoiceNumber: res.data.invoice.invoiceNumber,
+          customerPhone: res.data.invoice.customerPhone
+        } : null);
+
+        if (shareAvailableOffers && promoResult) {
+          if (promoResult.status === 'Sent') {
+            addToast(`Offer ${promoResult.couponCode} sent to customer via ${promoResult.channel}.`, 'success');
+          } else if (promoResult.status === 'Pending') {
+            addToast(promoResult.reason || 'Offer prepared (Pending live SMS/WhatsApp provider). Use manual WhatsApp Share button.', 'warning');
+          } else if (promoResult.status === 'Failed') {
+            addToast(promoResult.reason || 'Offer share failed.', 'error');
+          } else if (promoResult.status === 'Not Shared' && promoResult.reason) {
+            addToast(`Offer not shared: ${promoResult.reason}`, 'info');
+          }
+        }
 
         const invoiceWithStatus = {
           ...res.data.invoice,
@@ -647,6 +695,7 @@ const StaffBilling = () => {
         setPaymentReference('');
         setPaymentMethod('POS_CASH');
         setPaymentConfirmed(false);
+        setShareAvailableOffers(false);
       } else {
         addToast('Bill was not completed: the server did not confirm a saved invoice.', 'error');
       }
@@ -832,9 +881,10 @@ const StaffBilling = () => {
                   </thead>
                   <tbody>
                     {billItems.map((item, idx) => {
-                      const itemTotal =
-                        item.unitPrice * item.quantity +
-                        (item.unitPrice * item.quantity * item.gstPercent) / 100;
+                      const gstEnabled = billingSettings?.settings?.gstEnabled !== false;
+                      const lineBase = item.unitPrice * item.quantity;
+                      const lineGst = gstEnabled ? (lineBase * (Number(item.gstPercent) || 0)) / 100 : 0;
+                      const itemTotal = Math.round((lineBase + lineGst) * 100) / 100;
                       return (
                         <tr key={idx}>
                           <td>
@@ -869,7 +919,7 @@ const StaffBilling = () => {
                             </div>
                           </td>
                           <td className="text-end font-monospace small fw-bold" style={{ color: '#D97706' }}>
-                            {item.gstPercent}%
+                            {gstEnabled ? `${item.gstPercent}%` : '0%'}
                           </td>
                           <td className="text-end fw-bold text-dark font-monospace">
                             ₹{itemTotal.toFixed(2)}
@@ -958,7 +1008,112 @@ const StaffBilling = () => {
                 onChange={(e) => setCustomerEmail(e.target.value)}
               />
             </div>
+
+            {lookupCustomer && (
+              <div className="d-flex align-items-center justify-content-between small mt-2 pt-2 border-top">
+                <span className="text-muted">Promotional Consent:</span>
+                {lookupCustomer.consentPromotionalWhatsApp === false ? (
+                  <span className="badge bg-danger bg-opacity-75">Opted Out</span>
+                ) : (
+                  <span className="badge bg-success bg-opacity-75">Allowed</span>
+                )}
+              </div>
+            )}
+
+            <div className="mt-3 p-2 rounded border" style={{ backgroundColor: 'rgba(15, 23, 42, 0.45)', borderColor: '#334155' }}>
+              <div className="form-check form-switch mb-1">
+                <input
+                  className="form-check-input"
+                  type="checkbox"
+                  id="shareAvailableOffersToggle"
+                  checked={shareAvailableOffers}
+                  disabled={
+                    lookupCustomer?.consentPromotionalWhatsApp === false ||
+                    (activeOffersLoaded && activeOffers.length === 0)
+                  }
+                  onChange={(e) => setShareAvailableOffers(e.target.checked)}
+                />
+                <label className="form-check-label small fw-semibold text-white" htmlFor="shareAvailableOffersToggle">
+                  Share Available Offers with Customer
+                </label>
+              </div>
+              {lookupCustomer?.consentPromotionalWhatsApp === false ? (
+                <small className="text-warning d-block" style={{ fontSize: '0.72rem' }}>
+                  Customer has opted out of promotional offers. Sharing is blocked.
+                </small>
+              ) : activeOffersLoaded && activeOffers.length === 0 ? (
+                <small className="text-muted d-block" style={{ fontSize: '0.72rem' }}>
+                  No active offers or coupons are available right now.
+                </small>
+              ) : (
+                <small className="text-info d-block" style={{ fontSize: '0.72rem' }}>
+                  {activeOffers.length > 0
+                    ? `Active offer: ${activeOffers[0].code} — ${activeOffers[0].description || activeOffers[0].title || 'Special Store Offer'}`
+                    : 'Optional (OFF by default). Checks live active coupons upon billing.'}
+                </small>
+              )}
+            </div>
           </div>
+
+          {lastPromoShareResult && lastPromoShareResult.enabled && (
+            <div className="smp-card p-3 mb-3 border" style={{ borderColor: lastPromoShareResult.status === 'Sent' ? '#10B981' : '#F59E0B' }}>
+              <div className="d-flex justify-content-between align-items-start gap-2 mb-1">
+                <div className="small fw-bold text-white">
+                  Offer Share Status ({lastPromoShareResult.invoiceNumber}):
+                  <span
+                    className={`badge ms-2 ${
+                      lastPromoShareResult.status === 'Sent'
+                        ? 'bg-success'
+                        : lastPromoShareResult.status === 'Pending'
+                          ? 'bg-warning text-dark'
+                          : lastPromoShareResult.status === 'Failed'
+                            ? 'bg-danger'
+                            : 'bg-secondary'
+                    }`}
+                  >
+                    {lastPromoShareResult.status}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-link text-muted p-0 text-decoration-none"
+                  onClick={() => setLastPromoShareResult(null)}
+                  title="Dismiss"
+                >
+                  <i className="bi bi-x-lg"></i>
+                </button>
+              </div>
+              {lastPromoShareResult.reason && (
+                <p className="small text-muted mb-2">{lastPromoShareResult.reason}</p>
+              )}
+              {(lastPromoShareResult.manualWhatsAppUrl || lastPromoShareResult.message) && (
+                <div className="d-flex flex-wrap gap-2">
+                  {lastPromoShareResult.manualWhatsAppUrl && (
+                    <a
+                      href={lastPromoShareResult.manualWhatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-success btn-sm rounded-pill px-3 fw-semibold"
+                    >
+                      <i className="bi bi-whatsapp me-1"></i> Share via WhatsApp Web
+                    </a>
+                  )}
+                  {lastPromoShareResult.message && (
+                    <button
+                      type="button"
+                      className="btn btn-outline-light btn-sm rounded-pill px-3"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(lastPromoShareResult.message);
+                        addToast('Offer message copied to clipboard.', 'success');
+                      }}
+                    >
+                      <i className="bi bi-clipboard me-1"></i> Copy Offer Message
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Bill Calculation & Payment Options */}
           <div className="smp-card p-4">
@@ -978,14 +1133,20 @@ const StaffBilling = () => {
                 <div className="btn-group btn-group-sm">
                   <button
                     type="button"
-                    onClick={() => setDiscountType('flat')}
+                    onClick={() => {
+                      setDiscountType('flat');
+                      setDiscountValue((prev) => Math.min(Number(prev) || 0, totals.subtotal));
+                    }}
                     className={`btn btn-sm ${discountType === 'flat' ? 'btn-primary' : 'btn-outline-secondary'} py-0 px-2`}
                   >
                     ₹ Flat
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDiscountType('percent')}
+                    onClick={() => {
+                      setDiscountType('percent');
+                      setDiscountValue((prev) => Math.min(Number(prev) || 0, 100));
+                    }}
                     className={`btn btn-sm ${discountType === 'percent' ? 'btn-primary' : 'btn-outline-secondary'} py-0 px-2`}
                   >
                     % Percent

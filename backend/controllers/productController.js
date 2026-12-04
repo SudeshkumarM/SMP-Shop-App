@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Product = require('../models/Product');
 const Category = require('../models/Category');
+const Branch = require('../models/Branch');
 const Inventory = require('../models/Inventory');
 const Shop = require('../models/Shop');
 const Coupon = require('../models/Coupon');
@@ -8,6 +9,71 @@ const QRCode = require('../models/QRCode');
 const xlsx = require('xlsx');
 const { generateProductBarcode } = require('../utils/generateBarcode');
 const { emitRealtimeUpdate } = require('../utils/realtime');
+
+const resolveUserBranchScope = (user, requestedBranchId) => {
+  if (user && ['staff', 'admin'].includes(user.role) && user.branchId) {
+    return String(user.branchId);
+  }
+  if (requestedBranchId && mongoose.Types.ObjectId.isValid(String(requestedBranchId))) {
+    return String(requestedBranchId);
+  }
+  return null;
+};
+
+const getBranchesList = async (req, res) => {
+  try {
+    const filter = { isActive: true };
+
+    if (req.user?.role === 'owner') {
+      if (req.query.shopId && mongoose.Types.ObjectId.isValid(req.query.shopId)) {
+        filter.shopId = req.query.shopId;
+      }
+      if (req.query.includeInactive === 'true') {
+        delete filter.isActive;
+      }
+    } else if (req.user && ['admin', 'staff'].includes(req.user.role)) {
+      if (req.user.shopId) {
+        const assignedShop = await Shop.findOne({ _id: req.user.shopId, isActive: true }).select('_id').lean();
+        if (!assignedShop) {
+          return res.status(200).json({ success: true, count: 0, branches: [] });
+        }
+        filter.shopId = req.user.shopId;
+      } else {
+        const activeShop = await Shop.findOne({ isActive: true }).sort({ createdAt: 1, _id: 1 }).select('_id').lean();
+        if (!activeShop) {
+          return res.status(200).json({ success: true, count: 0, branches: [] });
+        }
+        filter.shopId = activeShop._id;
+      }
+      if (req.user.branchId) {
+        filter._id = req.user.branchId;
+      }
+    } else {
+      if (req.query.shopId && mongoose.Types.ObjectId.isValid(req.query.shopId)) {
+        const requestedActiveShop = await Shop.findOne({ _id: req.query.shopId, isActive: true }).select('_id').lean();
+        if (!requestedActiveShop) {
+          return res.status(200).json({ success: true, count: 0, branches: [] });
+        }
+        filter.shopId = req.query.shopId;
+      } else {
+        const activeShops = await Shop.find({ isActive: true }).select('_id').lean();
+        if (activeShops.length === 0) {
+          return res.status(200).json({ success: true, count: 0, branches: [] });
+        }
+        filter.shopId = { $in: activeShops.map((s) => s._id) };
+      }
+    }
+
+    const branches = await Branch.find(filter)
+      .populate('shopId', 'name shopCode isActive')
+      .sort({ isMainBranch: -1, createdAt: 1 })
+      .lean();
+
+    res.status(200).json({ success: true, count: branches.length, branches });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
 
 const isValidCategoryImage = (image) => {
   if (typeof image !== 'string') return false;
@@ -81,6 +147,8 @@ const getProducts = async (req, res) => {
       isTrending,
       sort,
       shopId,
+      branchId,
+      status,
       page = 1,
       limit = 24
     } = req.query;
@@ -88,7 +156,15 @@ const getProducts = async (req, res) => {
     const canManageInactive = Boolean(
       req.user && ['admin', 'owner'].includes(req.user.role)
     );
-    const query = canManageInactive ? {} : { isActive: true };
+    const normalizedStatus = typeof status === 'string' ? status.trim().toUpperCase() : '';
+    const query = {};
+    if (!canManageInactive) {
+      query.isActive = true;
+    } else if (normalizedStatus === 'ACTIVE') {
+      query.isActive = true;
+    } else if (normalizedStatus === 'INACTIVE') {
+      query.isActive = false;
+    }
 
     if (req.user?.shopId && req.user.role !== 'owner') {
       query.shopId = req.user.shopId;
@@ -100,6 +176,53 @@ const getProducts = async (req, res) => {
         .select('_id')
         .lean();
       if (activeShop) query.shopId = activeShop._id;
+    }
+
+    // Prevent deactivated shops from being treated as active shops in storefront/non-owner queries
+    if (req.user?.role !== 'owner' && mongoose.connection.readyState === 1) {
+      const activeShopFilter = query.shopId ? { _id: query.shopId, isActive: true } : { isActive: true };
+      const activeShops = await Shop.find(activeShopFilter).select('_id').lean();
+      const activeIds = activeShops.map((s) => s._id);
+      if (activeIds.length === 0) {
+        return res.status(200).json({
+          success: true,
+          count: 0,
+          total: 0,
+          totalPages: 1,
+          currentPage: 1,
+          products: []
+        });
+      }
+      if (!query.shopId) {
+        query.shopId = { $in: activeIds };
+      }
+    }
+
+    const scopedBranchId = resolveUserBranchScope(req.user, branchId);
+    if (req.user?.branchId && branchId && String(branchId) !== String(req.user.branchId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to view products from another branch.'
+      });
+    }
+    if (canManageInactive && !req.user?.branchId && branchId === 'unassigned') {
+      query.$and = query.$and || [];
+      query.$and.push({ $or: [{ branchId: null }, { branchId: { $exists: false } }] });
+    } else if (scopedBranchId) {
+      if (req.user && ['staff', 'admin'].includes(req.user.role)) {
+        // Include products assigned to this branch as well as shop-wide unassigned catalog items,
+        // while keeping products explicitly assigned to other branches strictly isolated.
+        query.$and = query.$and || [];
+        query.$and.push({
+          $or: [
+            { branchId: scopedBranchId },
+            { branchId: null },
+            { branchId: { $exists: false } }
+          ]
+        });
+      } else {
+        query.branchId = scopedBranchId;
+      }
     }
 
     if (keyword) {
@@ -118,8 +241,14 @@ const getProducts = async (req, res) => {
       if (category.match(/^[0-9a-fA-F]{24}$/)) {
         query.category = category;
       } else {
-        const cat = await Category.findOne({ slug: category.toLowerCase() });
-        if (cat) query.category = cat._id;
+        const catFilter = { slug: category.toLowerCase() };
+        if (scopedBranchId) catFilter.branchId = scopedBranchId;
+        const cats = await Category.find(catFilter).select('_id').lean();
+        if (cats.length === 1) {
+          query.category = cats[0]._id;
+        } else if (cats.length > 1) {
+          query.category = { $in: cats.map((c) => c._id) };
+        }
       }
     }
 
@@ -169,7 +298,8 @@ const getProducts = async (req, res) => {
 
     const total = await Product.countDocuments(query);
     const products = await Product.find(query)
-      .populate('category', 'name slug')
+      .populate('category', 'name slug branchId')
+      .populate('branchId', 'name branchCode')
       .sort(sortOptions)
       .skip(skip)
       .limit(limitNum);
@@ -247,6 +377,7 @@ const createProduct = async (req, res) => {
       barcode,
       brand,
       category,
+      branchId,
       description,
       costPrice,
       originalPrice,
@@ -292,11 +423,33 @@ const createProduct = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Product prices, stock, and tax values are invalid.' });
     }
 
-    // Strict Category-First Validation
+    // Strict Branch-First & Category Validation
+    const targetBranchId = req.user?.branchId || branchId;
+    if (!targetBranchId || !mongoose.Types.ObjectId.isValid(String(targetBranchId))) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid Branch selection is required before adding a product.'
+      });
+    }
+    if (req.user?.branchId && branchId && String(req.user.branchId) !== String(branchId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to add products to another branch.'
+      });
+    }
+
+    const selectedBranch = await Branch.findOne({ _id: targetBranchId, isActive: true });
+    if (!selectedBranch) {
+      return res.status(400).json({
+        success: false,
+        message: 'The selected Branch was not found or is inactive.'
+      });
+    }
+
     if (!category) {
       return res.status(400).json({
         success: false,
-        message: 'A valid Category is required. Please create and select a Category before adding products.'
+        message: 'A valid Category is required. Please create and select a Category for this branch before adding products.'
       });
     }
 
@@ -308,7 +461,17 @@ const createProduct = async (req, res) => {
       });
     }
 
-    let shopId = req.user?.shopId ||
+    if (
+      existingCategory.branchId &&
+      String(existingCategory.branchId) !== String(selectedBranch._id)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'The selected category belongs to a different branch. Please choose a category from the selected branch.'
+      });
+    }
+
+    let shopId = selectedBranch.shopId || req.user?.shopId ||
       (req.user?.role === 'owner' ? req.body?.shopId : null);
     if (!shopId) {
       const defaultShop = await Shop.findOne({ isActive: true }).sort({ createdAt: 1, _id: 1 });
@@ -317,6 +480,9 @@ const createProduct = async (req, res) => {
       } else {
         return res.status(400).json({ success: false, message: 'Shop ID is required' });
       }
+    }
+    if (req.user?.role !== 'owner' && req.user?.shopId && String(selectedBranch.shopId) !== String(req.user.shopId)) {
+      return res.status(403).json({ success: false, message: 'The selected branch does not belong to your shop.' });
     }
     if (existingCategory.shopId && String(existingCategory.shopId) !== String(shopId)) {
       return res.status(400).json({ success: false, message: 'The selected category does not belong to this shop.' });
@@ -354,6 +520,7 @@ const createProduct = async (req, res) => {
       brand: brand || 'SMP Fashion',
       category: existingCategory._id,
       shopId,
+      branchId: selectedBranch._id,
       description,
       costPrice: costPrice === undefined || costPrice === '' ? Math.round(numericFields.originalPrice * 0.6) : numericFields.costPrice,
       originalPrice: numericFields.originalPrice,
@@ -375,6 +542,7 @@ const createProduct = async (req, res) => {
     await Inventory.findOneAndUpdate(
       { shopId, productId: product._id },
       {
+        branchId: selectedBranch._id,
         currentStock: numericFields.availableQuantity,
         costPrice: product.costPrice,
         sellingPrice: product.sellingPrice,
@@ -434,6 +602,7 @@ const updateProduct = async (req, res) => {
       name,
       brand,
       category,
+      branchId,
       description,
       costPrice,
       originalPrice,
@@ -454,12 +623,42 @@ const updateProduct = async (req, res) => {
 
     if (name !== undefined) product.name = name;
     if (brand !== undefined) product.brand = brand;
+
+    let targetBranchId = product.branchId ? String(product.branchId) : null;
+    if (branchId !== undefined) {
+      if (req.user?.branchId && String(branchId) !== String(req.user.branchId)) {
+        return res.status(403).json({
+          success: false,
+          message: 'You are not authorized to reassign a product to another branch.'
+        });
+      }
+      if (!mongoose.Types.ObjectId.isValid(String(branchId))) {
+        return res.status(400).json({ success: false, message: 'Please select a valid Branch.' });
+      }
+      const targetBranch = await Branch.findOne({ _id: branchId, isActive: true });
+      if (!targetBranch) {
+        return res.status(400).json({ success: false, message: 'The selected Branch was not found or is inactive.' });
+      }
+      product.branchId = targetBranch._id;
+      targetBranchId = String(targetBranch._id);
+    }
+
     if (category !== undefined) {
       const existingCategory = await Category.findById(category);
       if (!existingCategory) {
         return res.status(400).json({
           success: false,
           message: 'The selected Category was not found. Please select an existing Category.'
+        });
+      }
+      if (
+        existingCategory.branchId &&
+        targetBranchId &&
+        String(existingCategory.branchId) !== String(targetBranchId)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'The selected category belongs to a different branch. Please choose a category from the product branch.'
         });
       }
       product.category = existingCategory._id;
@@ -544,6 +743,31 @@ const deleteProduct = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
+    if (req.query.permanent === 'true') {
+      if (req.user?.role !== 'owner') {
+        return res.status(403).json({ success: false, message: 'Only Owner can permanently delete products.' });
+      }
+      const Order = require('../models/Order');
+      const Invoice = require('../models/Invoice');
+      const [orderRefCount, invoiceRefCount] = await Promise.all([
+        Order.countDocuments({ 'items.productId': product._id }),
+        Invoice.countDocuments({ 'items.productId': product._id })
+      ]);
+      if (orderRefCount > 0 || invoiceRefCount > 0) {
+        return res.status(409).json({
+          success: false,
+          message: `Cannot permanently delete "${product.name}" because it appears in ${orderRefCount} order(s) and ${invoiceRefCount} invoice(s). Deactivate it instead.`
+        });
+      }
+      await Inventory.deleteMany({ productId: product._id });
+      await Product.findByIdAndDelete(product._id);
+      emitRealtimeUpdate(req.app, 'product:updated', { deletedId: product._id });
+      return res.status(200).json({
+        success: true,
+        message: 'Product permanently deleted'
+      });
+    }
+
     // Soft delete
     product.isActive = false;
     await product.save();
@@ -552,7 +776,134 @@ const deleteProduct = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: 'Product deleted successfully'
+      message: 'Product deactivated successfully'
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc    Explicitly Recover / Reactivate a Soft-Deleted Product (Admin, Owner)
+ * @route   PUT /api/products/:id/recover
+ * @access  Private (Admin, Owner)
+ */
+const recoverProduct = async (req, res) => {
+  try {
+    const product = await Product.findById(req.params.id);
+    if (!product) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+    if (req.user?.role !== 'owner' && req.user?.shopId && String(product.shopId) !== String(req.user.shopId)) {
+      return res.status(403).json({ success: false, message: 'You are not authorized to recover products from another shop.' });
+    }
+    if (req.user?.branchId && product.branchId && String(product.branchId) !== String(req.user.branchId)) {
+      return res.status(403).json({ success: false, message: 'You are not authorized to recover products from another branch.' });
+    }
+
+    product.isActive = true;
+    await product.save();
+
+    emitRealtimeUpdate(req.app, 'product:updated', { product });
+
+    res.status(200).json({
+      success: true,
+      message: `Product "${product.name}" recovered successfully`,
+      product
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc    Explicitly Assign ONE Existing Category and Selected Existing Products to ONE Chosen Branch
+ * @route   POST /api/products/assign-catalogue
+ * @access  Private (Admin, Owner)
+ */
+const assignBranchCatalogue = async (req, res) => {
+  try {
+    if (req.user && req.user.role !== 'owner') {
+      return res.status(403).json({ success: false, message: 'Only the Owner is authorized to assign catalogues to branches and shops.' });
+    }
+    const { branchId, shopId, categoryId, productIds, recoverInactive = false } = req.body;
+
+    if (!branchId || !mongoose.Types.ObjectId.isValid(String(branchId))) {
+      return res.status(400).json({ success: false, message: 'Please select a valid target branch.' });
+    }
+    if (!categoryId || !mongoose.Types.ObjectId.isValid(String(categoryId))) {
+      return res.status(400).json({ success: false, message: 'Please select a valid existing category.' });
+    }
+
+    const branch = await Branch.findOne({ _id: branchId, isActive: true });
+    if (!branch) {
+      return res.status(404).json({ success: false, message: 'Target branch not found or inactive.' });
+    }
+    if (shopId && String(branch.shopId) !== String(shopId)) {
+      return res.status(400).json({ success: false, message: 'Selected shop does not match the selected branch.' });
+    }
+
+    const category = await Category.findById(categoryId);
+    if (!category) {
+      return res.status(404).json({ success: false, message: 'Selected category was not found.' });
+    }
+    if (category.shopId && String(category.shopId) !== String(branch.shopId)) {
+      return res.status(400).json({ success: false, message: 'Selected category belongs to a different shop.' });
+    }
+    if (category.branchId && String(category.branchId) !== String(branch._id)) {
+      const conflict = await Category.findOne({
+        _id: { $ne: category._id },
+        shopId: branch.shopId,
+        branchId: branch._id,
+        slug: category.slug
+      }).select('_id');
+      if (conflict) {
+        return res.status(409).json({
+          success: false,
+          message: `Branch "${branch.name}" already has a category named "${category.name}".`
+        });
+      }
+    }
+
+    category.branchId = branch._id;
+    category.status = 'ACTIVE';
+    category.isActive = true;
+    await category.save();
+
+    const validProductIds = Array.isArray(productIds)
+      ? productIds.filter((id) => mongoose.Types.ObjectId.isValid(String(id)))
+      : [];
+
+    let updatedProductsCount = 0;
+    if (validProductIds.length > 0) {
+      const updatePayload = {
+        branchId: branch._id,
+        category: category._id
+      };
+      if (recoverInactive === true) {
+        updatePayload.isActive = true;
+      }
+      const productFilter = {
+        _id: { $in: validProductIds },
+        shopId: branch.shopId
+      };
+      const prodUpdate = await Product.updateMany(productFilter, { $set: updatePayload });
+      updatedProductsCount = prodUpdate.modifiedCount || 0;
+
+      await Inventory.updateMany(
+        { productId: { $in: validProductIds }, shopId: branch.shopId },
+        { $set: { branchId: branch._id } }
+      );
+    }
+
+    emitRealtimeUpdate(req.app, 'category:updated', { action: 'UPDATE', category });
+    emitRealtimeUpdate(req.app, 'product:updated', { branchId: branch._id, categoryId: category._id });
+
+    return res.status(200).json({
+      success: true,
+      message: `Assigned catalogue "${category.name}" (${validProductIds.length} selected product(s)) to branch "${branch.name}".`,
+      category,
+      updatedProductsCount
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -566,7 +917,7 @@ const deleteProduct = async (req, res) => {
  */
 const getCategories = async (req, res) => {
   try {
-    const { search, status } = req.query;
+    const { search, status, branchId, shopId } = req.query;
     const result = buildCategoryFilter(search, status);
     if (result.error) {
       return res.status(400).json({
@@ -575,12 +926,50 @@ const getCategories = async (req, res) => {
       });
     }
 
-    const categories = await Category.find(result.filter).sort({ displayOrder: 1, createdAt: -1 });
+    if (req.user?.branchId && branchId && String(branchId) !== String(req.user.branchId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to view categories from another branch.'
+      });
+    }
 
-    // Compute products count for each category
+    const filterClauses = [];
+    if (Object.keys(result.filter).length > 0) {
+      filterClauses.push(result.filter);
+    }
+
+    const effectiveBranchId = resolveUserBranchScope(req.user, branchId);
+    if (branchId === 'unassigned') {
+      filterClauses.push({ $or: [{ branchId: null }, { branchId: { $exists: false } }] });
+    } else if (branchId !== 'all' && effectiveBranchId) {
+      filterClauses.push({ branchId: effectiveBranchId });
+    }
+
+    if (req.user?.shopId && req.user.role !== 'owner') {
+      filterClauses.push({ shopId: req.user.shopId });
+    } else if (shopId && mongoose.Types.ObjectId.isValid(String(shopId))) {
+      filterClauses.push({ shopId });
+    }
+
+    const queryFilter = filterClauses.length === 0
+      ? {}
+      : filterClauses.length === 1
+        ? filterClauses[0]
+        : { $and: filterClauses };
+
+    const categories = await Category.find(queryFilter)
+      .populate('branchId', 'name branchCode shopId isActive')
+      .populate('shopId', 'name shopCode isActive')
+      .sort({ displayOrder: 1, createdAt: -1 });
+
+    // Compute products count for each category (scoped to same branch when category has branchId)
     const categoriesWithCount = await Promise.all(
       categories.map(async (cat) => {
-        const productsCount = await Product.countDocuments({ category: cat._id, isActive: true });
+        const productCountFilter = { category: cat._id, isActive: true };
+        if (cat.branchId?._id || cat.branchId) {
+          productCountFilter.branchId = cat.branchId._id || cat.branchId;
+        }
+        const productsCount = await Product.countDocuments(productCountFilter);
         return {
           ...cat.toObject(),
           productsCount,
@@ -596,39 +985,77 @@ const getCategories = async (req, res) => {
 };
 
 /**
- * @desc    Create Category (Does NOT automatically generate products)
+ * @desc    Create Category (Branch-Scoped; Does NOT automatically generate products)
  * @route   POST /api/products/categories
  * @access  Private (Admin, Owner)
  */
 const createCategory = async (req, res) => {
   try {
-    const { name, description, image, categoryId, status } = req.body;
+    if (req.user && req.user.role !== 'owner') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the Owner is authorized to assign and create categories under branches and shops.'
+      });
+    }
+    const { name, description, image, categoryId, status, branchId, shopId: requestedShopId } = req.body;
     if (image !== undefined && !isValidCategoryImage(image)) {
       return res.status(400).json({
         success: false,
         message: 'Category image must be an HTTP(S) URL or an application image path.'
       });
     }
-    let shopId = req.user?.shopId || req.body.shopId;
-    if (!shopId) {
-      const fallbackShop = await Shop.findOne({ isActive: true });
-      shopId = fallbackShop?._id;
+
+    const targetBranchId = req.user?.branchId || branchId;
+    if (!targetBranchId || !mongoose.Types.ObjectId.isValid(String(targetBranchId))) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select a Branch before creating a category.'
+      });
     }
+
+    const branch = await Branch.findOne({ _id: targetBranchId, isActive: true });
+    if (!branch) {
+      return res.status(400).json({
+        success: false,
+        message: 'The selected Branch was not found or is inactive.'
+      });
+    }
+
+    if (requestedShopId !== undefined && requestedShopId !== null && String(requestedShopId).trim() !== '') {
+      if (!mongoose.Types.ObjectId.isValid(String(requestedShopId))) {
+        return res.status(400).json({ success: false, message: 'Please select a valid Shop.' });
+      }
+      if (String(branch.shopId) !== String(requestedShopId)) {
+        return res.status(400).json({
+          success: false,
+          message: 'The selected Shop does not match the selected Branch.'
+        });
+      }
+    }
+
+    const shopId = branch.shopId || requestedShopId;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Category Name is required' });
     }
 
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    if (!slug) {
+      return res.status(400).json({ success: false, message: 'Category Name must contain letters or numbers.' });
+    }
 
-    // Check duplicate name or slug in this shop
+    // Check duplicate name or slug ONLY within this branch (same name allowed across branches!)
     const existing = await Category.findOne({
       shopId,
+      branchId: branch._id,
       $or: [{ name: name.trim() }, { slug }]
     });
 
     if (existing) {
-      return res.status(400).json({ success: false, message: `Category with name "${name}" already exists` });
+      return res.status(400).json({
+        success: false,
+        message: `Category "${name.trim()}" already exists in branch "${branch.name}".`
+      });
     }
 
     const autoCatId = categoryId && categoryId.trim()
@@ -645,13 +1072,23 @@ const createCategory = async (req, res) => {
         : '/images/category-default.svg',
       status: status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
       isActive: status !== 'INACTIVE',
-      shopId
+      shopId,
+      branchId: branch._id
     });
+
+    await category.populate('branchId', 'name branchCode shopId isActive');
+    await category.populate('shopId', 'name shopCode isActive');
 
     emitRealtimeUpdate(req.app, 'category:updated', { action: 'CREATE', category });
 
     res.status(201).json({ success: true, message: 'Category created successfully', category });
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'A category with this name or ID already exists in this branch.'
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -663,7 +1100,7 @@ const createCategory = async (req, res) => {
  */
 const updateCategory = async (req, res) => {
   try {
-    const { name, description, image, categoryId, status } = req.body;
+    const { name, description, image, categoryId, status, branchId, shopId: requestedShopId } = req.body;
     if (image !== undefined && !isValidCategoryImage(image)) {
       return res.status(400).json({
         success: false,
@@ -675,10 +1112,67 @@ const updateCategory = async (req, res) => {
     if (!category) {
       return res.status(404).json({ success: false, message: 'Category not found' });
     }
+    if (req.user?.branchId && category.branchId && String(category.branchId) !== String(req.user.branchId)) {
+      return res.status(403).json({ success: false, message: 'You are not authorized to edit categories in another branch.' });
+    }
+
+    const isChangingAssignment =
+      (branchId !== undefined && branchId !== null && String(branchId).trim() !== '' && String(branchId) !== 'unassigned' && String(branchId) !== String(category.branchId || '')) ||
+      (requestedShopId !== undefined && requestedShopId !== null && String(requestedShopId).trim() !== '' && String(requestedShopId) !== String(category.shopId || ''));
+
+    if (isChangingAssignment && req.user && req.user.role !== 'owner') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the Owner is authorized to assign categories to branches and shops.'
+      });
+    }
+
+    let targetBranchId = category.branchId || null;
+    if (branchId !== undefined && branchId !== null && String(branchId).trim() !== '' && String(branchId) !== 'unassigned') {
+      if (!mongoose.Types.ObjectId.isValid(String(branchId))) {
+        return res.status(400).json({ success: false, message: 'Please select a valid Branch.' });
+      }
+      const targetBranch = await Branch.findOne({ _id: branchId, isActive: true });
+      if (!targetBranch) {
+        return res.status(400).json({ success: false, message: 'Selected branch was not found or is inactive.' });
+      }
+      if (requestedShopId && String(targetBranch.shopId) !== String(requestedShopId)) {
+        return res.status(400).json({ success: false, message: 'Selected Shop does not belong to the selected Branch.' });
+      }
+      targetBranchId = targetBranch._id;
+      category.branchId = targetBranch._id;
+      if (targetBranch.shopId) {
+        category.shopId = targetBranch.shopId;
+      }
+    } else if (requestedShopId && mongoose.Types.ObjectId.isValid(String(requestedShopId))) {
+      if (category.branchId) {
+        const linkedBranch = await Branch.findById(category.branchId).select('shopId');
+        if (linkedBranch && String(linkedBranch.shopId) !== String(requestedShopId)) {
+          return res.status(400).json({ success: false, message: 'Selected Shop does not match the category branch.' });
+        }
+      }
+      category.shopId = requestedShopId;
+    }
+
+    const candidateName = name && name.trim() ? name.trim() : category.name;
+    const candidateSlug = candidateName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    if (!candidateSlug) {
+      return res.status(400).json({ success: false, message: 'Category Name must contain letters or numbers.' });
+    }
+
+    const conflict = await Category.findOne({
+      _id: { $ne: category._id },
+      shopId: category.shopId,
+      branchId: targetBranchId,
+      $or: [{ name: candidateName }, { slug: candidateSlug }]
+    });
+    if (conflict) {
+      return res.status(400).json({ success: false, message: `Category "${candidateName}" already exists in the selected branch.` });
+    }
 
     if (name && name.trim()) {
-      category.name = name.trim();
-      category.slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+      category.name = candidateName;
+      category.slug = candidateSlug;
     }
 
     if (description !== undefined) category.description = description;
@@ -691,11 +1185,19 @@ const updateCategory = async (req, res) => {
     }
 
     await category.save();
+    await category.populate('branchId', 'name branchCode shopId isActive');
+    await category.populate('shopId', 'name shopCode isActive');
 
     emitRealtimeUpdate(req.app, 'category:updated', { action: 'UPDATE', category });
 
     res.status(200).json({ success: true, message: 'Category updated successfully', category });
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'A category with this name or ID already exists in this branch.'
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -711,6 +1213,9 @@ const deleteCategory = async (req, res) => {
 
     if (!category) {
       return res.status(404).json({ success: false, message: 'Category not found' });
+    }
+    if (req.user?.branchId && category.branchId && String(category.branchId) !== String(req.user.branchId)) {
+      return res.status(403).json({ success: false, message: 'You are not authorized to delete categories in another branch.' });
     }
 
     const linkedProductsCount = await Product.countDocuments({ category: category._id, isActive: true });
@@ -738,11 +1243,15 @@ const deleteCategory = async (req, res) => {
  */
 const getBarcodesList = async (req, res) => {
   try {
-    const { search, format } = req.query;
+    const { search, format, category } = req.query;
     const filter = { isActive: true };
 
     if (format && format !== 'all') {
       filter.barcodeFormat = format;
+    }
+
+    if (category && category !== 'ALL' && mongoose.Types.ObjectId.isValid(String(category))) {
+      filter.category = category;
     }
 
     if (search && search.trim()) {
@@ -759,7 +1268,9 @@ const getBarcodesList = async (req, res) => {
       .sort({ createdAt: -1 });
 
     const barcodeList = products.map((p) => ({
+      _id: p._id,
       productId: p._id,
+      name: p.name,
       productName: p.name,
       sku: p.sku,
       barcode: p.barcode,
@@ -767,6 +1278,7 @@ const getBarcodesList = async (req, res) => {
       categoryName: p.category?.name || 'General',
       sellingPrice: p.sellingPrice,
       stock: p.availableQuantity,
+      availableQuantity: p.availableQuantity,
       status: p.isActive ? 'ACTIVE' : 'INACTIVE',
       createdAt: p.createdAt
     }));
@@ -789,7 +1301,7 @@ const getBarcodesList = async (req, res) => {
  */
 const assignOrUpdateBarcode = async (req, res) => {
   try {
-    const { productId, barcode, barcodeFormat = 'CODE128' } = req.body;
+    const { productId, barcode, barcodeFormat = 'CODE128', regenerate = false } = req.body;
 
     if (!productId) {
       return res.status(400).json({ success: false, message: 'Product ID is required' });
@@ -800,8 +1312,9 @@ const assignOrUpdateBarcode = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
-    let targetBarcode = barcode && barcode.trim()
-      ? barcode.trim()
+    const cleanFormat = String(barcodeFormat || 'CODE128').toUpperCase();
+    let targetBarcode = !regenerate && barcode && String(barcode).trim()
+      ? String(barcode).trim()
       : generateProductBarcode(product.sku || 'SMP');
 
     // Ensure barcode uniqueness
@@ -819,7 +1332,7 @@ const assignOrUpdateBarcode = async (req, res) => {
     }
 
     product.barcode = targetBarcode;
-    product.barcodeFormat = barcodeFormat;
+    product.barcodeFormat = cleanFormat;
     await product.save();
 
     emitRealtimeUpdate(req.app, 'product:updated', { product });
@@ -827,6 +1340,8 @@ const assignOrUpdateBarcode = async (req, res) => {
     res.status(200).json({
       success: true,
       message: 'Barcode assigned successfully',
+      barcode: product.barcode,
+      barcodeFormat: product.barcodeFormat,
       product: {
         _id: product._id,
         name: product.name,
@@ -872,13 +1387,15 @@ const deleteBarcode = async (req, res) => {
 const lookupProductByBarcode = async (req, res) => {
   try {
     const { barcode } = req.params;
-    const cleanBarcode = String(barcode).trim();
+    const cleanBarcode = decodeURIComponent(String(barcode || '')).trim();
+    const strippedCode = cleanBarcode.replace(/^smp:product:/i, '').trim();
+    const escapedBarcode = cleanBarcode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
     const product = await Product.findOne({
       $or: [
-        { barcode: cleanBarcode },
-        { sku: cleanBarcode.toUpperCase() },
-        { barcode: { $regex: cleanBarcode, $options: 'i' } }
+        { barcode: { $regex: `^${escapedBarcode}$`, $options: 'i' } },
+        { sku: strippedCode.toUpperCase() },
+        { qrCodeData: cleanBarcode }
       ],
       isActive: true
     }).populate('category', 'name');
@@ -1129,13 +1646,34 @@ const importProductsExcel = async (req, res) => {
       return res.status(400).json({ success: false, message: 'The uploaded Excel file contains no data rows.' });
     }
 
-    const shopId = req.user.shopId;
-    let defaultCategory = await Category.findOne({ shopId });
-    if (!defaultCategory) {
-      defaultCategory = await Category.create({
-        name: 'General Apparel',
-        slug: 'general-apparel',
-        shopId
+    const targetBranchId = req.user?.branchId || req.body?.branchId;
+    const targetCategoryId = req.body?.categoryId;
+    if (!targetBranchId || !mongoose.Types.ObjectId.isValid(String(targetBranchId))) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select an existing target Branch before importing products.'
+      });
+    }
+    if (!targetCategoryId || !mongoose.Types.ObjectId.isValid(String(targetCategoryId))) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select an existing Category before importing products.'
+      });
+    }
+
+    const targetBranch = await Branch.findOne({ _id: targetBranchId, isActive: true });
+    if (!targetBranch) {
+      return res.status(400).json({ success: false, message: 'Selected Branch was not found or is inactive.' });
+    }
+    const shopId = targetBranch.shopId || req.user.shopId;
+    const targetCategory = await Category.findById(targetCategoryId);
+    if (!targetCategory) {
+      return res.status(400).json({ success: false, message: 'Selected Category was not found.' });
+    }
+    if (targetCategory.branchId && String(targetCategory.branchId) !== String(targetBranch._id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Selected category belongs to a different branch.'
       });
     }
 
@@ -1164,8 +1702,9 @@ const importProductsExcel = async (req, res) => {
           sku,
           barcode,
           brand,
-          category: defaultCategory._id,
+          category: targetCategory._id,
           shopId,
+          branchId: targetBranch._id,
           description,
           costPrice,
           originalPrice,
@@ -1186,6 +1725,7 @@ const importProductsExcel = async (req, res) => {
           currentStock: stock,
           costPrice,
           sellingPrice,
+          branchId: targetBranch._id,
           reorderLevel: 5
         },
         { upsert: true }
@@ -1211,12 +1751,19 @@ const importProductsExcel = async (req, res) => {
 const exportProductsExcel = async (req, res) => {
   try {
     const shopId = req.user.shopId;
-    const filter = shopId ? { shopId, isActive: true } : { isActive: true };
-    const products = await Product.find(filter).populate('category', 'name');
+    const filter = shopId && req.user.role !== 'owner' ? { shopId, isActive: true } : { isActive: true };
+    const scopedBranchId = resolveUserBranchScope(req.user, req.query.branchId);
+    if (scopedBranchId) {
+      filter.branchId = scopedBranchId;
+    }
+    const products = await Product.find(filter)
+      .populate('category', 'name')
+      .populate('branchId', 'name branchCode');
 
     const data = products.map((p) => ({
       'Product ID': p._id.toString(),
       'Product Name': p.name,
+      'Branch': p.branchId ? `${p.branchId.name} (${p.branchId.branchCode || ''})` : 'Unassigned',
       'SKU': p.sku,
       'Barcode': p.barcode,
       'Brand': p.brand,
@@ -1283,11 +1830,14 @@ const getActiveCoupons = async (req, res) => {
 
 module.exports = {
   buildCategoryFilter,
+  getBranchesList,
   getProducts,
   getProductById,
   createProduct,
   updateProduct,
   deleteProduct,
+  recoverProduct,
+  assignBranchCatalogue,
   getCategories,
   createCategory,
   updateCategory,

@@ -21,14 +21,14 @@ const ProtectedRoute = ({ allowedRoles = [], children }) => {
 
   if (!isAuthenticated) {
     // Redirect strictly to the exact module login page matching the URL path
-    if (location.pathname.startsWith('/owner')) {
-      return <Navigate to="/owner/login" state={{ from: location }} replace />;
+    if (location.pathname.startsWith('/go-to-smp-owner') || location.pathname.startsWith('/owner')) {
+      return <Navigate to="/go-to-smp-owner/login" state={{ from: location }} replace />;
     }
-    if (location.pathname.startsWith('/admin')) {
-      return <Navigate to="/admin/login" state={{ from: location }} replace />;
+    if (location.pathname.startsWith('/go-to-smp-admin') || location.pathname.startsWith('/admin')) {
+      return <Navigate to="/go-to-smp-admin/login" state={{ from: location }} replace />;
     }
-    if (location.pathname.startsWith('/staff')) {
-      return <Navigate to="/staff/login" state={{ from: location }} replace />;
+    if (location.pathname.startsWith('/go-to-smp-staff') || location.pathname.startsWith('/staff')) {
+      return <Navigate to="/go-to-smp-staff/login" state={{ from: location }} replace />;
     }
     return <Navigate to="/customer/login" state={{ from: location }} replace />;
   }
@@ -40,20 +40,16 @@ const ProtectedRoute = ({ allowedRoles = [], children }) => {
 
   // Role authorization check
   if (allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
-    return (
-      <div className="d-flex align-items-center justify-content-center vh-100" style={{ backgroundColor: 'var(--smp-bg-primary)' }}>
-        <div className="smp-card p-5 mx-auto text-center" style={{ maxWidth: '500px', backgroundColor: '#1E293B', border: '1px solid #334155' }}>
-          <i className="bi bi-shield-x text-danger display-1 mb-3"></i>
-          <h3 className="fw-bold text-white">Access Denied</h3>
-          <p className="text-slate-300" style={{ color: '#CBD5E1' }}>
-            Your current account role (<strong className="text-white">{user.role}</strong>) does not have authorization to view this module.
-          </p>
-          <div className="mt-4">
-            <Navigate to="/" replace />
-          </div>
-        </div>
-      </div>
-    );
+    if (user.role === 'staff') {
+      return <Navigate to="/go-to-smp-staff/dashboard" replace />;
+    }
+    if (user.role === 'admin') {
+      return <Navigate to="/go-to-smp-admin/dashboard" replace />;
+    }
+    if (user.role === 'customer') {
+      return <Navigate to="/customer/dashboard" replace />;
+    }
+    return <Navigate to="/" replace />;
   }
 
   return children;

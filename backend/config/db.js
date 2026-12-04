@@ -109,12 +109,24 @@ const connectDB = async () => {
   }
 
   const poolOptions = {
-    serverSelectionTimeoutMS: 30000,
+    serverSelectionTimeoutMS: 12000,
+    connectTimeoutMS: 12000,
+    socketTimeoutMS: 20000,
+    heartbeatFrequencyMS: 10000,
     maxPoolSize: 15,
     minPoolSize: 0,
-    socketTimeoutMS: 45000,
-    maxIdleTimeMS: 30000
+    maxIdleTimeMS: 20000
   };
+
+  if (!connectionCache.listenersAttached) {
+    connectionCache.listenersAttached = true;
+    mongoose.connection.on('disconnected', () => {
+      connectionCache.connection = null;
+    });
+    mongoose.connection.on('error', () => {
+      connectionCache.connection = null;
+    });
+  }
 
   if (connectionCache.promise) {
     return connectionCache.promise;

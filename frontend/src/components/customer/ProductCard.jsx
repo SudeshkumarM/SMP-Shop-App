@@ -82,7 +82,7 @@ const ProductCard = ({ product, onWishlistToggle }) => {
       <Link to={`/product/${product._id}`} className="text-decoration-none">
         <div
           className="product-card-image position-relative overflow-hidden d-flex align-items-center justify-content-center"
-          style={{ height: '240px', backgroundColor: '#0F172A' }}
+          style={{ backgroundColor: '#0F172A' }}
         >
           <img
             src={mainImage}
@@ -98,7 +98,7 @@ const ProductCard = ({ product, onWishlistToggle }) => {
       </Link>
 
       {/* Product Information */}
-      <div className="card-body p-3 d-flex flex-column justify-content-between">
+      <div className="card-body product-card-body p-2 p-sm-3 d-flex flex-column justify-content-between">
         <div>
           <div className="d-flex align-items-center justify-content-between mb-1">
             <span className="text-uppercase fw-semibold" style={{ fontSize: '0.72rem', color: '#94A3B8' }}>

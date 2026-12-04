@@ -128,9 +128,58 @@ const sendLoginNotification = async ({ to, name, role, timestamp }) => {
   });
 };
 
+const isEmailConfigured = () => Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+
+const sendPasswordResetLink = async ({ to, name = 'Customer', resetUrl, expiresInMinutes = 15 }) => {
+  const mailer = getTransporter();
+  if (!mailer) {
+    const error = new Error('Email service is not configured on the server.');
+    error.code = 'EMAIL_NOT_CONFIGURED';
+    throw error;
+  }
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 580px; margin: 0 auto; padding: 24px; border: 1px solid #1E3A70; border-radius: 12px; background: #0F172A; color: #F8FAFC;">
+      <div style="text-align: center; margin-bottom: 20px;">
+        <h2 style="color: #38BDF8; margin: 0;">SMP Shop App</h2>
+        <p style="color: #94A3B8; font-size: 13px; margin: 6px 0 0;">Password Recovery Verification</p>
+      </div>
+      <p style="font-size: 15px;">Hello <strong>${name}</strong>,</p>
+      <p style="font-size: 14px; color: #CBD5E1; line-height: 1.6;">
+        We received a request to reset the password for your SMP account. Click the button below to choose a new password.
+      </p>
+      <div style="text-align: center; margin: 28px 0;">
+        <a href="${resetUrl}" style="display: inline-block; padding: 12px 28px; background: #2563EB; color: #FFFFFF; text-decoration: none; font-weight: 700; border-radius: 999px;">
+          Reset Password
+        </a>
+      </div>
+      <p style="font-size: 12px; color: #94A3B8; line-height: 1.5;">
+        This secure link is valid for <strong>${expiresInMinutes} minutes</strong> and can only be used once. If the button does not work, copy and paste this link into your browser:
+      </p>
+      <p style="font-size: 12px; word-break: break-all; color: #38BDF8;">${resetUrl}</p>
+      <hr style="border: none; border-top: 1px solid #334155; margin: 20px 0;" />
+      <p style="font-size: 12px; color: #94A3B8; margin: 0;">
+        If you did not request a password reset, you can safely ignore this email. Your existing password remains unchanged.
+      </p>
+    </div>
+  `;
+
+  const info = await mailer.sendMail({
+    from: process.env.SMTP_FROM || process.env.EMAIL_FROM || 'SMP Platform <noreply@smpshop.com>',
+    to,
+    subject: 'SMP Shop - Password Reset Verification Link',
+    text: `Hello ${name}, reset your SMP password using this single-use link (expires in ${expiresInMinutes} minutes): ${resetUrl}`,
+    html
+  });
+
+  return { success: true, messageId: info.messageId };
+};
+
 module.exports = {
+  isEmailConfigured,
   sendEmail,
   sendAuthVerificationCode,
+  sendPasswordResetLink,
   sendOrderConfirmation,
   sendLoginNotification
 };

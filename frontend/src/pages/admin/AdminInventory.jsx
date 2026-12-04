@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
+import { downloadExcelReport, downloadPdfReport } from '../../utils/exportReports';
 
 const AdminInventory = () => {
+  const { user } = useAuth();
+  const [branches, setBranches] = useState([]);
+  const [selectedBranchId, setSelectedBranchId] = useState(user?.branchId ? String(user.branchId) : '');
   const [stats, setStats] = useState({ totalStockUnits: 0, totalItems: 0, lowStockCount: 0, outOfStockCount: 0 });
   const [inventory, setInventory] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
@@ -36,10 +41,12 @@ const AdminInventory = () => {
     pincode: '395002'
   });
 
-  const fetchInventory = async () => {
+  const fetchInventory = async (branchOverride = selectedBranchId) => {
     setLoading(true);
     try {
-      const res = await api.get('/admin/inventory');
+      const res = await api.get('/admin/inventory', {
+        params: branchOverride ? { branchId: branchOverride } : {}
+      });
       if (res.data.success) {
         setStats(res.data.stats);
         setInventory(res.data.inventory || []);
@@ -53,8 +60,70 @@ const AdminInventory = () => {
   };
 
   useEffect(() => {
-    fetchInventory();
+    api.get('/products/branches/list')
+      .then((res) => {
+        if (res.data?.success) setBranches(res.data.branches || []);
+      })
+      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    fetchInventory(selectedBranchId);
+  }, [selectedBranchId]);
+
+  const handleExportExcel = () => {
+    downloadExcelReport({
+      filename: `smp-inventory-${selectedBranchId || 'all-branches'}`,
+      sheetName: 'Inventory Stock',
+      columns: [
+        { header: 'Product', accessor: (inv) => inv.productId?.name || 'Product' },
+        { header: 'SKU', accessor: (inv) => inv.productId?.sku || '' },
+        { header: 'Barcode', accessor: (inv) => inv.productId?.barcode || '' },
+        { header: 'Branch', accessor: (inv) => inv.branchId?.name || inv.productId?.branchId?.name || 'Main Branch' },
+        { header: 'Current Stock', accessor: (inv) => inv.currentStock ?? 0 },
+        { header: 'Reorder Level', accessor: (inv) => inv.reorderLevel ?? 0 },
+        { header: 'Unit Cost (INR)', accessor: (inv) => Number(inv.costPrice || 0).toFixed(2) },
+        { header: 'Stock Valuation (INR)', accessor: (inv) => ((Number(inv.currentStock) || 0) * (Number(inv.costPrice) || 0)).toFixed(2) },
+        {
+          header: 'Status',
+          accessor: (inv) => inv.currentStock === 0
+            ? 'Out of Stock'
+            : (inv.currentStock <= inv.reorderLevel ? 'Low Stock Alert' : 'Adequate Stock')
+        },
+      ],
+      rows: inventory,
+    });
+  };
+
+  const handleExportPdf = () => {
+    const totalValuation = inventory.reduce((sum, inv) => sum + ((Number(inv.currentStock) || 0) * (Number(inv.costPrice) || 0)), 0);
+    downloadPdfReport({
+      filename: `smp-inventory-${selectedBranchId || 'all-branches'}`,
+      title: 'Inventory & Stock Valuation Report',
+      subtitle: `Branch: ${selectedBranchId ? (branches.find((b) => String(b._id) === String(selectedBranchId))?.name || 'Selected Branch') : 'All Branches'}`,
+      summaryItems: [
+        { label: 'Total Stock Units', value: stats.totalStockUnits },
+        { label: 'Low Stock Alerts', value: stats.lowStockCount },
+        { label: 'Out of Stock', value: stats.outOfStockCount },
+        { label: 'Total Valuation', value: `INR ${totalValuation.toFixed(2)}` },
+      ],
+      columns: [
+        { header: 'Product', accessor: (inv) => inv.productId?.name || 'Product' },
+        { header: 'SKU', accessor: (inv) => inv.productId?.sku || '' },
+        { header: 'Branch', accessor: (inv) => inv.branchId?.name || inv.productId?.branchId?.name || 'Main' },
+        { header: 'Stock', accessor: (inv) => `${inv.currentStock ?? 0}` },
+        { header: 'Unit Cost', accessor: (inv) => `INR ${Number(inv.costPrice || 0).toFixed(2)}` },
+        { header: 'Valuation', accessor: (inv) => `INR ${((Number(inv.currentStock) || 0) * (Number(inv.costPrice) || 0)).toFixed(2)}` },
+        {
+          header: 'Status',
+          accessor: (inv) => inv.currentStock === 0
+            ? 'Out of Stock'
+            : (inv.currentStock <= inv.reorderLevel ? 'Low Stock' : 'Adequate')
+        },
+      ],
+      rows: inventory,
+    });
+  };
 
   const handlePurchaseEntry = async (e) => {
     e.preventDefault();
@@ -97,7 +166,39 @@ const AdminInventory = () => {
           <small className="text-muted">Track reorder levels, purchase stock entries & supplier network</small>
         </div>
 
-        <div className="d-flex gap-2">
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          {branches.length > 1 && (
+            <select
+              className="form-select form-select-sm"
+              style={{ width: '210px' }}
+              value={selectedBranchId}
+              disabled={Boolean(user?.branchId)}
+              onChange={(e) => setSelectedBranchId(e.target.value)}
+            >
+              <option value="">All Branches</option>
+              {branches.map((b) => (
+                <option key={b._id} value={b._id}>
+                  {b.name} {b.branchCode ? `(${b.branchCode})` : ''}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={loading || inventory.length === 0}
+            className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={loading || inventory.length === 0}
+            className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+          >
+            <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+          </button>
           <button onClick={() => setShowSupplierModal(true)} className="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold">
             <i className="bi bi-truck me-1"></i> Add Supplier
           </button>
@@ -171,6 +272,7 @@ const AdminInventory = () => {
               <thead className="table-light">
                 <tr>
                   <th>Product</th>
+                  <th>Branch</th>
                   <th>SKU / Barcode</th>
                   <th>Current Stock</th>
                   <th>Reorder Level</th>
@@ -189,6 +291,11 @@ const AdminInventory = () => {
                       <td>
                         <div className="fw-bold text-dark">{p?.name || 'Product'}</div>
                         <small className="text-muted">SKU: {p?.sku}</small>
+                      </td>
+                      <td>
+                        <span className="badge bg-info bg-opacity-25 text-info border border-info">
+                          {inv.branchId?.name || p?.branchId?.name || 'Main Branch'}
+                        </span>
                       </td>
                       <td>
                         <span className="font-monospace">{p?.barcode}</span>

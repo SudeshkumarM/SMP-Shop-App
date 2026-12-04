@@ -124,6 +124,20 @@ const invoiceSchema = new mongoose.Schema({
     type: String,
     default: 'PENDING'
   },
+  promoShare: {
+    enabled: { type: Boolean, default: false },
+    status: {
+      type: String,
+      enum: ['Not Shared', 'Pending', 'Sent', 'Failed'],
+      default: 'Not Shared'
+    },
+    channel: { type: String, default: '' },
+    couponCode: { type: String, default: '' },
+    couponTitle: { type: String, default: '' },
+    message: { type: String, default: '' },
+    reason: { type: String, default: '' },
+    sharedAt: { type: Date, default: null }
+  },
   barcode: {
     type: String
   },

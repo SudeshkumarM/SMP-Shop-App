@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import api from '../../services/api';
 import socket from '../../services/socket';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import InvoicePrintModal from '../../components/pos/InvoicePrintModal';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -9,6 +10,7 @@ import * as XLSX from 'xlsx';
 
 const CompleteBillHistory = ({ role = 'admin' }) => {
   const { addToast } = useToast();
+  const { user } = useAuth();
 
   const [invoices, setInvoices] = useState([]);
   const [summary, setSummary] = useState({
@@ -59,6 +61,7 @@ const CompleteBillHistory = ({ role = 'admin' }) => {
 
   // Fetch staff list for filter dropdown
   useEffect(() => {
+    if (!canManageBills || !['admin', 'owner'].includes(user?.role)) return;
     const fetchStaff = async () => {
       try {
         const res = await api.get('/admin/staff');
@@ -70,7 +73,7 @@ const CompleteBillHistory = ({ role = 'admin' }) => {
       }
     };
     fetchStaff();
-  }, []);
+  }, [canManageBills, user?.role]);
 
   const fetchHistory = async (page = currentPage) => {
     try {

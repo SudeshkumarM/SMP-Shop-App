@@ -1,22 +1,56 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import api from '../services/api';
 import { useToast } from './ToastContext';
+import { getActiveToken, pinTabSession, saveAuthSession, clearAuthSession } from '../utils/authStorage';
 
 const AuthContext = createContext();
 
-const getSavedToken = () =>
-  localStorage.getItem('smp_token') || sessionStorage.getItem('smp_token');
-
 export const AuthProvider = ({ children }) => {
+  const location = useLocation();
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(getSavedToken());
+  const [token, setToken] = useState(() => getActiveToken());
   const [loading, setLoading] = useState(true);
+  const [splash, setSplash] = useState({ visible: false, label: '' });
+  const splashTimerRef = useRef(null);
+  const verifiedTokenRef = useRef(null);
   const { addToast } = useToast();
 
-  const loadUser = async () => {
-    const savedToken = getSavedToken();
+  useEffect(() => () => {
+    if (splashTimerRef.current) clearTimeout(splashTimerRef.current);
+  }, []);
+
+  const triggerAuthSplash = (label = '') =>
+    new Promise((resolve) => {
+      if (splashTimerRef.current) clearTimeout(splashTimerRef.current);
+      setSplash({ visible: true, label });
+      splashTimerRef.current = setTimeout(() => {
+        setSplash({ visible: false, label: '' });
+        resolve();
+      }, 2000);
+    });
+
+  const setSession = ({ token: nextToken, user: nextUser, rememberMe = false, welcomeMessage = '' }) => {
+    saveAuthSession({ token: nextToken, user: nextUser, rememberMe });
+    verifiedTokenRef.current = nextToken;
+    setToken(nextToken);
+    setUser(nextUser);
+    if (welcomeMessage) {
+      addToast(welcomeMessage, 'success');
+    }
+  };
+
+  const loadUser = async (pathname = window.location.pathname, force = false) => {
+    const savedToken = getActiveToken(pathname);
     if (!savedToken) {
+      verifiedTokenRef.current = null;
+      setToken(null);
       setUser(null);
+      setLoading(false);
+      return;
+    }
+
+    if (!force && verifiedTokenRef.current === savedToken) {
       setLoading(false);
       return;
     }
@@ -25,19 +59,25 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await api.get('/auth/me');
       if (res.data.success) {
-        setUser(res.data.user);
+        const verifiedUser = res.data.user;
+        verifiedTokenRef.current = savedToken;
+        pinTabSession(savedToken, verifiedUser.role);
+        setUser(verifiedUser);
       }
     } catch (err) {
       console.error('Failed to load user:', err.message);
-      logout();
+      verifiedTokenRef.current = null;
+      clearAuthSession();
+      setToken(null);
+      setUser(null);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadUser();
-  }, []);
+    loadUser(location.pathname);
+  }, [location.pathname]);
 
   const login = async (role, identifier, password, rememberMe = false) => {
     let endpoint = '/auth/customer/login';
@@ -58,13 +98,12 @@ export const AuthProvider = ({ children }) => {
       const res = await api.post(endpoint, payload);
       if (res.data.success) {
         const { token, user, welcomeMessage } = res.data;
-        localStorage.removeItem('smp_token');
-        sessionStorage.removeItem('smp_token');
-        (rememberMe ? localStorage : sessionStorage).setItem('smp_token', token);
-        localStorage.setItem('smp_role', user.role);
-        setToken(token);
-        setUser(user);
-        addToast(welcomeMessage || `Welcome ${user.name}!`, 'success');
+        setSession({
+          token,
+          user,
+          rememberMe,
+          welcomeMessage: welcomeMessage || `Welcome ${user.name}!`
+        });
         return { success: true, user, role: user.role };
       }
       const message = res.data.message || 'Login could not be completed.';
@@ -78,18 +117,17 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
-    const currentRole = user?.role || localStorage.getItem('smp_role') || 'customer';
-    localStorage.removeItem('smp_token');
-    sessionStorage.removeItem('smp_token');
-    localStorage.removeItem('smp_role');
+    const currentRole = user?.role || sessionStorage.getItem('smp_role') || 'customer';
+    verifiedTokenRef.current = null;
+    clearAuthSession(currentRole);
     setToken(null);
     setUser(null);
     addToast('You have been logged out.', 'info');
 
     // Return destination
-    if (currentRole === 'staff') return '/staff/login';
-    if (currentRole === 'admin') return '/admin/login';
-    if (currentRole === 'owner') return '/owner/login';
+    if (currentRole === 'staff') return '/go-to-smp-staff/login';
+    if (currentRole === 'admin') return '/go-to-smp-admin/login';
+    if (currentRole === 'owner') return '/go-to-smp-owner/login';
     return '/customer/login';
   };
 
@@ -101,6 +139,9 @@ export const AuthProvider = ({ children }) => {
         role: user?.role || null,
         isAuthenticated: !!user,
         loading,
+        splash,
+        triggerAuthSplash,
+        setSession,
         login,
         logout,
         loadUser,

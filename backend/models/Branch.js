@@ -17,19 +17,32 @@ const branchSchema = new mongoose.Schema({
     required: true,
     trim: true
   },
+  gstNumber: {
+    type: String,
+    trim: true,
+    uppercase: true,
+    default: ''
+  },
   address: {
-    street: { type: String, default: '' },
-    city: { type: String, default: '' },
-    state: { type: String, default: '' },
-    pincode: { type: String, default: '' }
+    fullAddress: { type: String, default: '', trim: true },
+    street: { type: String, default: '', trim: true },
+    area: { type: String, default: '', trim: true },
+    city: { type: String, default: '', trim: true },
+    district: { type: String, default: '', trim: true },
+    state: { type: String, default: '', trim: true },
+    pincode: { type: String, default: '', trim: true },
+    country: { type: String, default: 'India', trim: true }
   },
   phone: {
     type: String,
-    required: true
+    required: true,
+    trim: true
   },
   email: {
     type: String,
-    default: ''
+    default: '',
+    lowercase: true,
+    trim: true
   },
   isMainBranch: {
     type: Boolean,

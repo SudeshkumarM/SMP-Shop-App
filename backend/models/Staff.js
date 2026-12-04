@@ -14,7 +14,7 @@ const staffSchema = new mongoose.Schema({
     trim: true,
     uppercase: true,
     index: true
-  }, // e.g. STF-1001
+  }, // e.g. SMP_STF0001
   username: {
     type: String,
     lowercase: true,

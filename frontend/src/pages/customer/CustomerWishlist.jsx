@@ -77,9 +77,9 @@ const CustomerWishlist = () => {
           </Link>
         </div>
       ) : (
-        <div className="row g-3">
+        <div className="smp-product-grid">
           {wishlist.map((product) => (
-            <div className="col-md-4 col-sm-6" key={product._id}>
+            <div className="smp-product-grid-item" key={product._id}>
               <div className="smp-card p-3 bg-white h-100 d-flex flex-column justify-content-between">
                 <div>
                   <div className="position-relative overflow-hidden rounded-3 mb-2 bg-light" style={{ height: '200px' }}>

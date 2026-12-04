@@ -1,259 +1,108 @@
-# SMP
-### Scalable E-Commerce & Multi-Module Retail System
+# SMP Shop App
 
-[![Node.js](https://img.shields.io/badge/Node.js-v18+-green.svg)](https://nodejs.org/)
+### Multi-Branch Retail, POS Billing & E-Commerce Platform
+
+[![Node.js](https://img.shields.io/badge/Node.js-v18%2B-green.svg)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/React-v18.3-blue.svg)](https://react.dev/)
-[![MongoDB](https://img.shields.io/badge/MongoDB-v8.2-brightgreen.svg)](https://www.mongodb.com/)
+[![MongoDB Atlas](https://img.shields.io/badge/MongoDB%20Atlas-test-brightgreen.svg)](https://www.mongodb.com/)
 [![Bootstrap 5](https://img.shields.io/badge/Bootstrap-5.3-purple.svg)](https://getbootstrap.com/)
-[![License](https://img.shields.io/badge/License-Proprietary-red.svg)]()
 
 ---
 
-## 1. Executive Project Overview
+## 1. Project Overview
 
-**SMP** is an enterprise-grade, multi-tenant retail and e-commerce web platform. Designed with strict multi-tenant isolation, the system initially operates with **ONLY ONE flagship product — the Premium Cotton Shirt priced at ₹500**, while the underlying architecture supports seamless future expansion into a multi-shop **Shopping Mall** ecosystem (Electronics, Grocery, Footwear, Accessories, Supermarkets).
-
-SMP provides **four completely segregated user modules**, each with isolated routing, dual-credential authentication (Username OR Email + Password), dedicated sidebar navigation, role-based authorization guards, and granular permissions:
-
-1. **🛍️ Customer Module**: Consumer storefront featuring direct customer registration, dynamic filtering, real-time cart math, wishlist, multi-address checkout, mock payment gateway, order tracking, and dedicated Customer Help.
-2. **💳 Staff Module**: High-speed Point of Sale (POS) counter billing terminal featuring barcode scanning (`890123450001`), SKU search, instant customer enrollment, invoice generation, atomic stock deduction, bill correction (if enabled by Admin), thermal printing, and PDF invoice downloads.
-3. **⚙️ Admin Module**: Store management console for inventory control, staff provisioning (with individual usernames e.g. `kumar01`, `staff02` and Staff IDs e.g. `STF-1001`), customer CRM with Excel export, product price & GST modification, bill editing/cancellation with audit logs, and tax/sales reporting.
-4. **👑 Owner Module**: Highest executive authority console for business oversight across multiple shops and branches, tracking initial & operational capital investments, recurring overheads, and performing true mathematical Profit & Loss audits ($Gross\ Profit = Total\ Sales - Total\ Purchase\ Cost$; $Net\ Profit = Gross\ Profit - Total\ Expenses$).
+**SMP Shop App** is a full-stack multi-shop and branch-scoped retail operations and e-commerce platform. It unifies consumer online shopping, branch-wise category & inventory management, barcode/QR-enabled counter POS billing, multi-format thermal & A4 receipt printing, Excel/PDF reporting, and owner P&L auditing into a single Express + React application deployable as one unified Vercel project.
 
 ---
 
-## 2. Technology Stack & Ports
+## 2. Technology Stack
 
-### Frontend Architecture
-- **Core Library**: React.js 18 (Vite Bundler)
-- **Local Dev Port**: `http://localhost:5172` (and network-accessible e.g. `http://177.20.50.7:5172`)
-- **Styling & UI**: Bootstrap 5.3 + Bootstrap Icons + Custom CSS tokens
-- **Routing**: React Router DOM v6 with declarative nested layouts & `ProtectedRoute` guards
-- **State Management**: Context API (`AuthContext`, `CartContext`, `ToastContext`)
-- **HTTP Client**: Axios with automatic JWT Bearer injection & error interceptors
-- **Visualizations**: Recharts (Monthly Trends, Sales Charts)
-- **Reporting & Exports**: jsPDF & jsPDF-AutoTable (PDF Invoices), XLSX (Excel Data Import/Export)
-- **Deployment**: Vercel SPA rewrites configured via `frontend/vercel.json`
-
-### Backend Architecture
-- **Runtime**: Node.js v24 / v18+ LTS
-- **Port**: `http://localhost:5000`
-- **Framework**: Express.js REST API with rate-limiting & connection pooling (`maxPoolSize: 100`)
-- **Authentication**: Stateless JSON Web Tokens (JWT) + bcryptjs password hashing
-- **Security**: Rate limiting, CORS whitelist, atomic stock decrement transactions
-- **File Storage**: Multer disk storage for product imagery & invoice assets
-- **Barcode Engine**: Custom SVG/Canvas generation & SKU barcode checksum calculation
-- **Notifications**: MSG91/SMTP password-recovery codes
-
-### Database Layer
-- **Engine**: MongoDB Atlas, using the `test` database for local development and production
-- **ODM**: Mongoose ODM with normalized schemas, compound indexes, and auto-timestamps
-- **Multi-Tenant Design**: Every operational document is scoped with `shopId` and `branchId`
+- **Frontend**: React 18, Vite 5, React Router DOM v6, Bootstrap 5.3 + Bootstrap Icons, custom responsive CSS Grid/Flexbox tokens (`frontend/src/index.css`), Axios, Recharts, `jsbarcode`, `qrcode`, `jspdf`, `jspdf-autotable`, `xlsx`.
+- **Backend**: Node.js, Express.js REST API, Mongoose ODM, `bcryptjs`, `jsonwebtoken` (JWT), `express-rate-limit`, `multer`, `cloudinary` (production media upload), `nodemailer` (SMTP recovery links), `socket.io` (real-time local updates).
+- **Database**: MongoDB Atlas cluster `SMP-Shop-Cluster`, using the `test` database across local development and Vercel production (`backend/config/db.js`).
+- **PWA**: Circular SMP branding (`frontend/public/images/smp-logo.png`, square icons), service worker (`frontend/public/sw.js`), and role-specific web manifests (`manifest.webmanifest`, `manifest-staff.webmanifest`, `manifest-admin.webmanifest`, `manifest-owner.webmanifest`).
 
 ---
 
-## 3. Authentication and Verification Configuration
+## 3. Portals & Direct URL Directory
 
-Do not use demo credentials in production. Provision owner credentials through the secured owner setup procedure; do not put account passwords in source control or documentation.
+### Storefront & Customer Portal
+- Public Catalog & Pages: `/`, `/products`, `/product/:id`, `/cart`, `/about`, `/contact`
+- Auth & Recovery: `/customer/register`, `/customer/login`, `/customer/forgot-password`, `/reset-password/:token`
+- Customer Workspace: `/customer/dashboard`, `/customer/orders`, `/customer/wishlist`, `/customer/profile`, `/customer/checkout`, `/customer/payment`, `/customer/help`
 
-Set these variables in `backend/.env` for local development and in Vercel Environment Variables for production:
+### Staff POS Portal (`/go-to-smp-staff/*`)
+- Login: `/go-to-smp-staff/login`
+- Workspace: `/go-to-smp-staff/dashboard`, `/go-to-smp-staff/billing`, `/go-to-smp-staff/billing-history`, `/go-to-smp-staff/customers`, `/go-to-smp-staff/products`, `/go-to-smp-staff/orders`, `/go-to-smp-staff/profile`, `/go-to-smp-staff/help`
 
-- `MONGO_URI`: MongoDB Atlas URI explicitly targeting `/test`.
-- `JWT_SECRET`: high-entropy secret for SMP API tokens.
-- `OTP_HASH_SECRET`: randomly generated secret with at least 32 characters, used to HMAC OTP values before storage.
-- `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, and `MSG91_OTP_VARIABLE`: MSG91 Flow credentials and the exact OTP variable configured in the approved template.
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `EMAIL_FROM`: SMTP configuration for email recovery codes.
-- `OWNER_SETUP_TOKEN`: separate random token required by the one-time owner initialization endpoint.
-- `OWNER_INITIAL_NAME`, `OWNER_INITIAL_USERNAME`, `OWNER_INITIAL_EMAIL`, `OWNER_INITIAL_PASSWORD`, and `OWNER_INITIAL_PHONE`: optional private values used by the local owner setup script. Set them in `backend/.env`, then run `node backend/utils/setupOwner.js`; add `--update` only when intentionally rotating an existing owner's credentials.
+### Admin Console (`/go-to-smp-admin/*`)
+- Login: `/go-to-smp-admin/login`
+- Workspace: `/go-to-smp-admin/dashboard`, `/go-to-smp-admin/categories`, `/go-to-smp-admin/products`, `/go-to-smp-admin/inventory`, `/go-to-smp-admin/barcodes`, `/go-to-smp-admin/qr-codes`, `/go-to-smp-admin/scanner-settings`, `/go-to-smp-admin/billing`, `/go-to-smp-admin/complete-bill-history`, `/go-to-smp-admin/customers`, `/go-to-smp-admin/staff`, `/go-to-smp-admin/orders`, `/go-to-smp-admin/offers`, `/go-to-smp-admin/delivery-settings`, `/go-to-smp-admin/gst-settings`, `/go-to-smp-admin/whatsapp-settings`, `/go-to-smp-admin/reports`, `/go-to-smp-admin/settings`, `/go-to-smp-admin/help`
 
-Customer credentials and application records are stored in MongoDB Atlas `test`. Customer registration does not use CAPTCHA, send a mobile OTP, or verify mobile ownership; mobile numbers remain unverified contact details. Password recovery uses a separate verification code through the user's selected email or mobile method.
-
-If mobile password recovery is enabled, configure an approved MSG91 Flow template whose placeholder matches `MSG91_OTP_VARIABLE`. Complete applicable Indian DLT entity, header/sender ID, and content-template registration and approval with the provider and telecom operators before sending live traffic. The backend treats provider acceptance as an accepted request, not proof of handset delivery.
-
----
-
-## 4. Single Product Architecture ("Shirt" @ ₹500)
-
-Per the strict requirements, the platform initially contains **ONLY ONE category** and **ONLY ONE product**:
-
-- **Category**: `Apparel & Clothing`
-- **Product Name**: `Shirt`
-- **Product SKU**: `SMP-SHIRT-001`
-- **Barcode**: `890123450001`
-- **Selling Price**: `₹500.00`
-- **GST Rate**: `5%` (₹25.00)
-- **Final Price**: `₹525.00`
-- **Initial Stock**: `150 units`
-- **Available Sizes**: `S`, `M`, `L`, `XL`, `XXL`
-- **Available Colours**: `Classic White`, `Sky Blue`, `Navy Blue`, `Charcoal Grey`
-
-Admin and Owner have complete authority to edit the Shirt name, image, price, GST rate, stock, or discounts. If deleted by Admin or Owner, the Shirt is soft-deleted (`isActive: false`) and immediately disappears from both the customer storefront and staff billing interfaces.
+### Owner Portal (`/go-to-smp-owner/*`)
+- Login: `/go-to-smp-owner/login`
+- Oversight & CRUD: `/go-to-smp-owner/dashboard`, `/go-to-smp-owner/shops`, `/go-to-smp-owner/branches`, `/go-to-smp-owner/admins`, `/go-to-smp-owner/staff`, `/go-to-smp-owner/customers`, `/go-to-smp-owner/categories`, `/go-to-smp-owner/products`, `/go-to-smp-owner/inventory`, `/go-to-smp-owner/billing`, `/go-to-smp-owner/complete-bill-history`, `/go-to-smp-owner/orders`, `/go-to-smp-owner/investments`, `/go-to-smp-owner/expenses`, `/go-to-smp-owner/profits`, `/go-to-smp-owner/reports`, `/go-to-smp-owner/whatsapp-settings`, `/go-to-smp-owner/settings`, `/go-to-smp-owner/help`
 
 ---
 
-## 5. Four Segregated Modules & Complete URL Directory
+## 4. Key Features & Architecture
 
-### 5.1 Storefront & Public Routes (`PublicLayout`)
-| Route | Component | Description |
-| :--- | :--- | :--- |
-| `/` | `Home.jsx` | Banner carousel, single Shirt showcase, offers, features |
-| `/products` | `Products.jsx` | Store catalog displaying the single Shirt with filters |
-| `/product/:id` | `ProductDetail.jsx` | Shirt gallery, size & color selectors, pricing breakdown (₹500 + 5% GST = ₹525) |
-| `/cart` | `Cart.jsx` | Interactive cart, quantity updates, GST summary, guest session migration |
-| `/about` | `About.jsx` | SMP corporate vision, expansion roadmap, leadership |
-| `/contact` | `Contact.jsx` | Store contact form, store locator, branch directory |
-
-### 5.2 Customer Portal (`CustomerLayout` + Route Guards)
-| Route | Component | Description |
-| :--- | :--- | :--- |
-| `/customer/register` | `CustomerRegister.jsx` | Direct customer registration; phone remains unverified |
-| `/customer/verify-otp` | `CustomerVerifyOtp.jsx` | Legacy route redirects to customer registration |
-| `/customer/login` | `CustomerLogin.jsx` | MongoDB-backed login by username, email, or mobile number + password |
-| `/customer/forgot-password` | `ForgotPassword.jsx` | Identity verification & secure password reset |
-| `/customer/dashboard` | `CustomerDashboard.jsx` | Personal shopping metrics, recent orders, saved addresses |
-| `/customer/profile` | `CustomerProfile.jsx` | Profile update (name, username, email, phone) & password change |
-| `/customer/orders` | `CustomerOrders.jsx` | Order tracking, status timeline, PDF invoice download |
-| `/customer/wishlist` | `CustomerWishlist.jsx` | Saved favorite products with quick "Move to Cart" |
-| `/customer/checkout` | `CustomerCheckout.jsx` | Multi-address selection, new address modal, delivery options |
-| `/customer/payment` | `CustomerPayment.jsx` | UPI, Card, NetBanking & COD mock gateway with invoice modal |
-| `/customer/help` | `CustomerHelp.jsx` | **Customer Help Center**: Registration and recovery codes, Login, Shopping, Payment, Orders |
-
-### 5.3 Staff Billing / POS Terminal (`StaffLayout`)
-| Route | Component | Description |
-| :--- | :--- | :--- |
-| `/staff/login` | `StaffLogin.jsx` | Individual staff username/email login |
-| `/staff/dashboard` | `StaffDashboard.jsx` | Today's counter sales, bills generated, customers served |
-| `/staff/billing` | `StaffBilling.jsx` | **POS Terminal**: Barcode scan (`890123450001`), SKU search, quick customer add, GST math, stock auto-deduct |
-| `/staff/billing-history` | `StaffBillingHistory.jsx` | Historical cashier transactions with reprint & PDF download |
-| `/staff/customers` | `StaffCustomers.jsx` | Customer directory & purchase history lookup |
-| `/staff/products` | `StaffProducts.jsx` | Real-time stock check for Shirt across sizes and colors |
-| `/staff/orders` | `StaffOrders.jsx` | In-store customer order pickup verification |
-| `/staff/profile` | `StaffProfile.jsx` | Staff identity, assigned branch, and shift history |
-| `/staff/help` | `StaffHelp.jsx` | **Staff Operating Manual**: POS billing steps, printing, product check, admin escalation |
-
-### 5.4 Admin Management Console (`AdminLayout`)
-| Route | Component | Description |
-| :--- | :--- | :--- |
-| `/admin/login` | `AdminLogin.jsx` | Dedicated Admin Login Portal |
-| `/admin/dashboard` | `AdminDashboard.jsx` | Shop sales KPIs, 7-day sales graph, low stock alerts, recent orders |
-| `/admin/customers` | `AdminCustomers.jsx` | Customer CRM, purchase logs, block/activate, Excel export |
-| `/admin/staff` | `AdminStaff.jsx` | Staff provisioning (Username, Staff ID, Job Role, "Can Edit Bills" toggle) |
-| `/admin/products` | `AdminProducts.jsx` | Shirt product management: edit price (₹500), GST (5%), stock, delete/restore |
-| `/admin/billing` | `AdminBilling.jsx` | **Bill Management**: View all bills, edit bill items/quantities, cancel bill, audit logs |
-| `/admin/categories` | `AdminCategories.jsx` | Category management |
-| `/admin/inventory` | `AdminInventory.jsx` | Stock ledger, purchase entry restock, supplier directory |
-| `/admin/orders` | `AdminOrders.jsx` | Order lifecycle (Confirm -> Process -> Dispatch -> Deliver) |
-| `/admin/reports` | `AdminReports.jsx` | Daily/Weekly/Monthly Sales, Staff Performance, and GST Tax returns |
-| `/admin/help` | `AdminHelp.jsx` | **Admin Operations Manual**: Staff provisioning, CRM, Shirt pricing, GST, Bill audits |
-| `/admin/settings` | `AdminSettings.jsx` | Shop GSTIN, contact details, currency, and tax parameters |
-
-### 5.5 Owner Executive Corporate Governance (`OwnerLayout`)
-| Route | Component | Description |
-| :--- | :--- | :--- |
-| `/owner/login` | `OwnerLogin.jsx` | Master Owner Portal (Highest authority) |
-| `/owner/dashboard` | `OwnerDashboard.jsx` | **Owner Dashboard with 12 Database Metrics** (see below) |
-| `/owner/shops` | `OwnerShops.jsx` | Multi-shop CRUD (Dress Shop, Supermarket, Electronics, etc.) |
-| `/owner/branches` | `OwnerBranches.jsx` | Multi-branch location & store manager management |
-| `/owner/admins` | `OwnerAdmins.jsx` | Admin account provisioning and shop assignment |
-| `/owner/billing` | `OwnerBilling.jsx` | Platform-wide billing oversight and audit inspection |
-| `/owner/investments` | `OwnerInvestments.jsx` | Capital investment tracking (Initial capital, renovation, IT, inventory) |
-| `/owner/expenses` | `OwnerExpenses.jsx` | Overhead expense auditing (Rent, salaries, electricity, marketing) |
-| `/owner/profits` | `OwnerProfits.jsx` | **True P&L Statement**: Revenue - COGS = Gross Profit; Gross Profit - Expenses = Net Profit |
-| `/owner/reports` | `OwnerReports.jsx` | Consolidated cross-shop revenue, tax, and inventory valuation |
-| `/owner/settings` | `OwnerSettings.jsx` | Platform-wide configurations, audit log retention, security |
+- **Responsive Design & Product Grids**: Adapts across Desktop/Laptop (multi-column product grid), Tablet (`768px–991px`, 3 products per row), and Mobile (`<768px`, 2 products per row) with collapsible portal sidebars, circular SMP logo medallions, and mobile-safe tables/modals without horizontal scrolling.
+- **Authentication & Verification**:
+  - Role-separated JWT login (`customer`, `staff`, `admin`, `owner`) with a 2-second circular SMP logo splash upon verified sign-in/registration.
+  - **2-Step Customer Registration**: Displays a backend-generated, HMAC-signed, single-use **6-digit visual CAPTCHA SVG challenge** (`/api/auth/customer/registration-challenge`) with Refresh Code, expiry, and attempt limiting. No registration SMS/email OTP is required.
+  - **Password Recovery**: Supports single-use hashed email reset links (`/reset-password/:token` via SMTP) and configured SMS OTP recovery.
+  - **Customer System Availability**: Admin/Owner can temporarily close customer access with a mandatory displayed maintenance reason (`/api/settings/customer-system`).
+- **Branch-Wise Catalog & Store Management**:
+  - Mandatory branch selection in Category Management (`Shop` + `Branch` scoped compound unique slug index); same category names are permitted across different branches and rejected within the same branch.
+  - Full Store & Branch CRUD (create, view, edit, update, activate, deactivate, and dependency-safe delete).
+  - Full Staff, Admin, and Customer account management (edit, activate/deactivate, password reset, and safe deletion that protects Owner and primary administrator accounts).
+- **POS Billing, Calculations & Printer Compatibility**:
+  - Decimal-accurate currency rounding (`backend/utils/billingCalculations.js`) verified server-side alongside stock decrement, discounts (`Flat ₹` or `% Percent`), CGST/SGST split, delivery charges, and cash change calculations.
+  - Supports USB/Bluetooth/Camera barcode & Product QR scanning (`CODE128`, `EAN13`, `EAN8`, `UPCA`, `UPCE`, `CODE39`, managed `QRCode` payloads).
+  - Invoice Preview & Printing supports **58mm Thermal**, **80mm Thermal**, **A4 Standard**, high-resolution PDF export (`jsPDF` + `autoTable`), OS-paired USB/Network/Bluetooth printing (`@page` rules), and optional Web Bluetooth ESC/POS printing when supported by browser/hardware.
+  - Optional Staff POS `"Share Available Offers with Customer"` switch respects customer promotional opt-outs, prevents duplicate sends per bill, and never reports `"Sent"` without live provider confirmation.
+- **Reporting & Exports**: Dual **Excel (`.xlsx`)** and **PDF (`.pdf`)** downloads across Owner, Admin, Staff, and Customer views.
 
 ---
 
-## 6. Owner Dashboard: 12 Database Metrics
+## 5. Installation & Local Development
 
-The Owner Dashboard calculates and displays the exact 12 financial and operational metrics from MongoDB:
-
-1. **Total Investment**: Sum of all capital injections (`Investment.find()`)
-2. **Total Sales**: Sum of all gross order revenues (`Order.find()`)
-3. **Total Expenses**: Sum of all operating overheads (`Expense.find()`)
-4. **Total Purchase Cost**: Cost of goods sold (COGS) calculated per sold unit
-5. **Gross Profit**: $\text{Total Sales} - \text{Total Purchase Cost}$
-6. **Net Profit**: $\text{Gross Profit} - \text{Total Expenses}$
-7. **Daily Profit**: Today's Gross Profit minus Today's Expenses
-8. **Monthly Profit**: Current Month's Gross Profit minus Current Month's Expenses
-9. **Yearly Profit**: Current Year's Gross Profit minus Current Year's Expenses
-10. **GST Collection**: Cumulative 5% GST collected across all customer and POS bills
-11. **Total Bills**: Count of all active, non-deleted invoices
-12. **Business Performance**: Executive health rating and ROI calculation
-
----
-
-## 7. Performance & 1,000 Concurrent Users Verification
-
-SMP is engineered for high-concurrency retail environments with:
-- Connection pooling (`maxPoolSize: 100`, `minPoolSize: 10`).
-- Database indexing on `sku`, `barcode`, `invoiceNumber`, `shopId`, `username`, `email`.
-- **Atomic Stock Protection**: Uses `Product.findOneAndUpdate({ _id, availableQuantity: { $gte: qty } }, { $inc: { availableQuantity: -qty } })` to eliminate race conditions under simultaneous load.
-
-### Load Test Results (`npm run test:load`)
-
-```text
-=============================================================
-  🚀 SMP 1,000 CONCURRENT USERS LOAD & STRESS TEST
-=============================================================
-  ▸ Target: 1,000 Concurrent User Operations
-  ▸ Backend: http://localhost:5000
-=============================================================
-
-✓ Staff Authenticated for Billing Test: Kumar (STF-1001)
-✓ Target Product: "Shirt" (Price: ₹500, Initial Stock: 101)
-
---- Phase 1: 1,000 Concurrent Catalog & Search Queries ---
-✓ Phase 1 Results:
-  Total Requests:        1000
-  Successful (200 OK):   1000
-  Failed Requests:       0
-  Total Time:            3.87 seconds
-  Throughput:            259 requests/second
-  Average Latency:       167 ms
-  95th Percentile (p95): 236 ms
-
---- Phase 2: Concurrent Atomic Billing & Anti-Race-Condition Audit ---
-Attempting 50 simultaneous high-concurrency bill creations on the Shirt product...
-✓ Phase 2 Results:
-  Simultaneous Bills Sent: 50
-  Successfully Invoiced:   50
-  Stock Integrity Audit:
-    Initial Stock:         101
-    Final Stock:           51
-    Total Units Deducted:  50
-    Stock Math Match:      ✓ 100% PERFECT (ZERO OVERSELLING)
-
-=============================================================
-  🎯 1,000 CONCURRENT USERS BENCHMARK PASSED SUCCESSFULLY!
-=============================================================
-```
-
----
-
-## 8. How to Run Locally
-
-### 1. Seed Database with Initial Data
+### 1. Install Dependencies
 ```bash
-npm run seed
+npm install
+npm --prefix backend install
+npm --prefix frontend install
 ```
 
-### 2. Run Automated Verification Tests
-```bash
-# Run End-to-End Test Suite across all 4 modules
-npm run test:e2e
+### 2. Configure Environment Variables (`backend/.env`)
+Required variables:
+- `MONGO_URI` – MongoDB Atlas connection string pointing to `/test`
+- `JWT_SECRET` – Secret key (32+ chars) for JWT auth tokens
+- `CAPTCHA_HASH_SECRET` – HMAC secret (32+ chars) for 6-digit registration verification challenges
 
-# Run 1,000 Concurrent Users Load Test
-npm run test:load
-```
+Optional integrations (needed for live external delivery):
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `FRONTEND_URL` – Password reset emails
+- `OTP_HASH_SECRET`, `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_OTP_VARIABLE` – Mobile recovery OTP
+- `SMS_API_URL`, `SMS_API_KEY` – Live POS offer/bill SMS gateway
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` – Production image uploads
+- `OWNER_SETUP_TOKEN` – Protected initial owner bootstrap token
 
-### 3. Start Development Servers
+### 3. Run Locally
 ```bash
 npm run dev
-# Or: npm start
+```
+- Backend runs on `http://localhost:5000`
+- Frontend Vite dev server runs on `http://localhost:5172` (proxying `/api` to backend)
+
+### 4. Run Tests & Production Build
+```bash
+node --test backend/test/*.test.js
+npm run build
 ```
 
-This concurrently launches:
-- **Backend REST API**: `http://localhost:5000`
-- **Frontend Client**: `http://localhost:5172` (and network-accessible e.g. `http://177.20.50.7:5172`)
-- **Database**: MongoDB Atlas `test` configured through `backend/.env`
+---
+
+## 6. Deployment (Single Vercel Project)
+
+Root [vercel.json](vercel.json) builds `frontend` (`dist/`) and routes all `/api/*` requests to [api/index.js](api/index.js) on the same domain. Add the `backend/.env` keys to Vercel Environment Variables before deploying.

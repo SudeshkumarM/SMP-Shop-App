@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import InvoicePrintModal from '../../components/pos/InvoicePrintModal';
+import { downloadExcelReport, downloadPdfReport } from '../../utils/exportReports';
 
 const CustomerOrders = () => {
   const [orders, setOrders] = useState([]);
@@ -79,6 +80,45 @@ const CustomerOrders = () => {
     }
   };
 
+  const handleExportExcel = () => {
+    downloadExcelReport({
+      filename: 'smp-my-orders',
+      sheetName: 'My Orders',
+      columns: [
+        { header: 'Order Number', accessor: (o) => o.orderNumber },
+        { header: 'Date', accessor: (o) => new Date(o.createdAt).toLocaleDateString('en-IN') },
+        { header: 'Items', accessor: (o) => o.items?.length || 0 },
+        { header: 'Total (INR)', accessor: (o) => Number(o.grandTotal || 0).toFixed(2) },
+        { header: 'Payment Method', accessor: (o) => o.paymentMethod },
+        { header: 'Payment Status', accessor: (o) => o.paymentStatus },
+        { header: 'Order Status', accessor: (o) => o.orderStatus },
+      ],
+      rows: orders,
+    });
+  };
+
+  const handleExportPdf = () => {
+    const totalSpent = orders.reduce((acc, o) => acc + (Number(o.grandTotal) || 0), 0);
+    downloadPdfReport({
+      filename: 'smp-my-orders',
+      title: 'My Order History Report',
+      subtitle: 'SMP Shop Customer Purchase Ledger',
+      summaryItems: [
+        { label: 'Total Orders', value: orders.length },
+        { label: 'Total Spend', value: `INR ${totalSpent.toFixed(2)}` },
+      ],
+      columns: [
+        { header: 'Order #', accessor: (o) => o.orderNumber },
+        { header: 'Date', accessor: (o) => new Date(o.createdAt).toLocaleDateString('en-IN') },
+        { header: 'Items', accessor: (o) => o.items?.length || 0 },
+        { header: 'Total', accessor: (o) => `INR ${Number(o.grandTotal || 0).toFixed(2)}` },
+        { header: 'Payment', accessor: (o) => `${o.paymentMethod} (${o.paymentStatus})` },
+        { header: 'Status', accessor: (o) => o.orderStatus },
+      ],
+      rows: orders,
+    });
+  };
+
   if (loading) {
     return (
       <div className="text-center py-5">
@@ -94,9 +134,21 @@ const CustomerOrders = () => {
           <h3 className="fw-bold brand-font text-white mb-0">My Orders & Tracking</h3>
           <small style={{ color: '#94A3B8' }}>Track status, download GST tax invoices, and manage past purchases</small>
         </div>
-        <Link to="/products" className="btn btn-outline-primary text-white btn-sm rounded-pill px-3 shadow-sm">
-          Explore Products
-        </Link>
+        <div className="d-flex flex-wrap gap-2">
+          {orders.length > 0 && (
+            <>
+              <button type="button" onClick={handleExportExcel} className="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold">
+                <i className="bi bi-file-earmark-excel me-1"></i> Export Excel
+              </button>
+              <button type="button" onClick={handleExportPdf} className="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold">
+                <i className="bi bi-file-earmark-pdf me-1"></i> Export PDF
+              </button>
+            </>
+          )}
+          <Link to="/products" className="btn btn-outline-primary text-white btn-sm rounded-pill px-3 shadow-sm">
+            Explore Products
+          </Link>
+        </div>
       </div>
 
       {orders.length === 0 ? (

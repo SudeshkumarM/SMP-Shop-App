@@ -273,11 +273,15 @@ const getGstReport = async (req, res) => {
  */
 const getInventoryReport = async (req, res) => {
   try {
-    const shopId = req.user.shopId || req.query.shopId;
+    const shopId = req.user.role === 'owner' ? req.query.shopId : (req.user.shopId || req.query.shopId);
     const filter = { isActive: true };
     if (shopId) filter.shopId = shopId;
+    const targetBranchId = req.user.branchId || req.query.branchId;
+    if (targetBranchId) filter.branchId = targetBranchId;
 
-    const products = await Product.find(filter).populate('category', 'name');
+    const products = await Product.find(filter)
+      .populate('category', 'name')
+      .populate('branchId', 'name branchCode');
 
     let totalQuantity = 0;
     let totalCostValuation = 0;

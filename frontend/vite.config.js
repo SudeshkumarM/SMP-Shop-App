@@ -9,6 +9,9 @@ export default defineConfig({
       output: {
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom'],
+          ui: ['bootstrap', 'react-icons', 'canvas-confetti'],
+          network: ['axios', 'socket.io-client'],
+          posTools: ['jsbarcode', 'qrcode'],
           charts: ['recharts'],
           pdf: ['jspdf', 'jspdf-autotable', 'html2canvas'],
           spreadsheet: ['xlsx']

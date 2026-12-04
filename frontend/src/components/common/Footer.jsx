@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import SmpLogo from './SmpLogo';
 
 const Footer = () => {
   return (
@@ -15,17 +16,7 @@ const Footer = () => {
           {/* Brand & Platform Info */}
           <div className="col-lg-4 col-md-6">
             <div className="d-flex align-items-center gap-2 mb-3">
-              <div
-                className="text-white rounded p-2 fw-bold fs-5 d-flex align-items-center justify-content-center"
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  background: 'linear-gradient(135deg, var(--smp-royal-blue), var(--smp-royal-blue-hover))'
-                }}
-              >
-                S
-              </div>
-              <h5 className="mb-0 text-white brand-font">SMP</h5>
+              <SmpLogo height={34} />
             </div>
             <p className="small mb-3 text-slate-400" style={{ color: '#94A3B8', maxWidth: '340px' }}>
               Premium apparel engineered with precision, exceptional cotton fabrics, and tailored comfort. Powered by <strong>SMP</strong>.
